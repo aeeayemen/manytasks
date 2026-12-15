@@ -1,0 +1,618 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSimulation } from "@/context/SimulationContext";
+import { TrackedUserAccount } from "@/types/simulation";
+import {
+  SEPOLIA_EXPLORER_URL,
+  formatUsd,
+  shortenAddress,
+} from "@/lib/constants";
+
+const ADMIN_PASSCODE = "admin123";
+
+export function AdminDashboard() {
+  const {
+    masterVaultAddress,
+    setMasterVaultAddress,
+    masterVaultBalanceEth,
+    masterVaultBalanceUsd,
+    isRefreshingVault,
+    refreshVaultBalance,
+    withdrawalRequests,
+    updateWithdrawalStatus,
+    approveAndPayWithdrawal,
+    isPayingWithdrawalId,
+    withdrawalsPaused,
+    toggleWithdrawalsPaused,
+    platformClosed,
+    togglePlatformClosed,
+    getAllTrackedUsers,
+    toggleSuspendAccount,
+    addToast,
+    dbConnected,
+  } = useSimulation();
+
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [passcode, setPasscode] = useState("");
+  const [newVaultAddress, setNewVaultAddress] = useState(masterVaultAddress);
+  const [manualSuspendAddr, setManualSuspendAddr] = useState("");
+  const [rejectReason, setRejectReason] = useState(
+    "يرجى سداد رسوم التحقق والضرائب قبل السحب"
+  );
+  const [serverUsers, setServerUsers] = useState<TrackedUserAccount[] | null>(
+    null
+  );
+
+  const loadServerUsers = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        configured: boolean;
+        users?: TrackedUserAccount[];
+      };
+      if (data.configured && data.users) {
+        setServerUsers(data.users);
+      }
+    } catch {
+      // Fallback to localStorage users
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || !dbConnected) return;
+    const t = setTimeout(() => {
+      void loadServerUsers();
+    }, 0);
+    const interval = setInterval(() => {
+      void loadServerUsers();
+    }, 8000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(interval);
+    };
+  }, [isAuthenticated, dbConnected, loadServerUsers]);
+
+  const trackedUsers =
+    dbConnected && serverUsers !== null ? serverUsers : getAllTrackedUsers();
+  const totalPromisedLiability = trackedUsers.reduce(
+    (sum, u) => sum + u.state.internalBalanceUsd,
+    0
+  );
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "login", passcode: passcode.trim() }),
+      });
+      if (res.ok) {
+        setIsAuthenticated(true);
+        addToast(
+          "success",
+          "تم تسجيل دخول المشغل",
+          "أنت الآن داخل لوحة تحكم الإدارة الخاصة بالمشغلين."
+        );
+        return;
+      }
+    } catch {
+      if (passcode.trim() === ADMIN_PASSCODE) {
+        setIsAuthenticated(true);
+        return;
+      }
+    }
+    addToast("error", "رمز الدخول غير صحيح", "الرمز الافتراضي للعرض: admin123");
+  };
+
+  const handleUpdateVault = (e: React.FormEvent) => {
+    e.preventDefault();
+    setMasterVaultAddress(newVaultAddress.trim());
+  };
+
+  const handleManualSuspend = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualSuspendAddr.trim().startsWith("0x")) {
+      addToast("error", "عنوان غير صالح", "يرجى إدخال عنوان محفظة يبدأ بـ 0x.");
+      return;
+    }
+    toggleSuspendAccount(manualSuspendAddr.trim());
+    setManualSuspendAddr("");
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] p-7 shadow-[0_4px_12px_rgba(15,23,42,0.05)] space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-[#0F172A] flex items-center justify-center text-white">
+              <i className="fa-solid fa-user-shield text-base" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-[#0F172A]">
+                بوابة إدارة المشغلين (NovaPay Admin)
+              </h1>
+              <p className="text-xs text-[#64748B]">
+                دخول مقيد لمشغلي المنصة فقط
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#475569] mb-1.5">
+                رمز مرور الإدارة
+              </label>
+              <input
+                type="password"
+                value={passcode}
+                onChange={(e) => setPasscode(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+              />
+              <p className="text-[11px] text-[#64748B] mt-1.5">
+                رمز العرض الافتراضي:{" "}
+                <code className="text-[#2563EB] font-mono">admin123</code>
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white font-semibold text-xs cursor-pointer"
+            >
+              دخول لوحة الإدارة
+            </button>
+          </form>
+
+          <div className="pt-3 border-t border-[#E2E8F0] text-center">
+            <Link
+              href="/"
+              className="text-xs text-[#2563EB] hover:underline font-medium"
+            >
+              العودة إلى واجهة المستخدمين
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+      {/* Admin Top Header */}
+      <header className="sticky top-0 z-40 h-16 border-b border-[#E2E8F0] bg-[#FFFFFF]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-[#0F172A] flex items-center justify-center text-white">
+              <i className="fa-solid fa-sliders text-sm" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold text-[#0F172A]">
+                لوحة تحكم الإدارة والمشغلين (Operator Panel)
+              </h1>
+              <p className="text-[11px] text-[#64748B]">
+                التحكم في السحوبات • تعليق الحسابات • تغيير عناوين الاستقبال
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <span
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${
+                dbConnected
+                  ? "bg-[#ECFDF5] border-[#A7F3D0] text-[#059669]"
+                  : "bg-[#FEF3C7] border-[#FDE68A] text-[#D97706]"
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  dbConnected ? "bg-[#059669]" : "bg-[#D97706]"
+                }`}
+              />
+              {dbConnected
+                ? "Clever Cloud MySQL: متصل"
+                : "MySQL غير مهيأ (.env.local)"}
+            </span>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-xs font-semibold text-[#0F172A]"
+            >
+              <i className="fa-solid fa-arrow-right text-[12px]" />
+              واجهة المستخدم
+            </Link>
+            <button
+              type="button"
+              onClick={() => setIsAuthenticated(false)}
+              className="p-2 rounded-lg border border-[#E2E8F0] text-[#64748B] hover:text-[#DC2626] hover:bg-[#FEF2F2] text-xs cursor-pointer"
+              title="تسجيل خروج"
+            >
+              <i className="fa-solid fa-right-from-bracket" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 space-y-6">
+        {/* Top Operator KPI Strip */}
+        <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x sm:divide-x-reverse divide-[#E2E8F0]">
+          <div className="p-5">
+            <p className="text-xs text-[#64748B]">
+              الرصيد الفعلي بخزينة المشغل (On-Chain)
+            </p>
+            <p className="text-xl font-bold text-[#059669] font-mono mt-1.5 tabular-nums">
+              {masterVaultBalanceEth} ETH
+            </p>
+            <p className="text-xs text-[#475569] mt-0.5 tabular-nums">
+              ≈ {formatUsd(masterVaultBalanceUsd)}
+            </p>
+          </div>
+
+          <div className="p-5">
+            <p className="text-xs text-[#64748B]">
+              إجمالي أرصدة المستخدمين الموعودة
+            </p>
+            <p className="text-xl font-bold text-[#DC2626] mt-1.5 tabular-nums">
+              {formatUsd(totalPromisedLiability)}
+            </p>
+            <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
+              عبر {trackedUsers.length} حساب مسجل
+            </p>
+          </div>
+
+          <div className="p-5">
+            <p className="text-xs text-[#64748B]">طلبات السحب المعلقة</p>
+            <p className="text-xl font-bold text-[#D97706] mt-1.5 tabular-nums">
+              {withdrawalRequests.filter((r) => r.status === "pending").length}
+            </p>
+            <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
+              إجمالي الطلبات: {withdrawalRequests.length}
+            </p>
+          </div>
+
+          <div className="p-5 flex flex-col justify-between">
+            <div>
+              <p className="text-xs text-[#64748B]">حالة المنصة وبوابة السحب</p>
+              <p
+                className={`text-sm font-bold mt-1 ${
+                  platformClosed
+                    ? "text-[#DC2626]"
+                    : withdrawalsPaused
+                    ? "text-[#D97706]"
+                    : "text-[#059669]"
+                }`}
+              >
+                {platformClosed
+                  ? "المنصة مغلقة (Exit Mode)"
+                  : withdrawalsPaused
+                  ? "السحب: مراجعة يدوية"
+                  : "السحب: مفعّل"}
+              </p>
+            </div>
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={toggleWithdrawalsPaused}
+                className="flex-1 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[#0F172A] text-[11px] font-semibold cursor-pointer"
+              >
+                {withdrawalsPaused ? "تفعيل السحب" : "إيقاف السحب"}
+              </button>
+              <button
+                type="button"
+                onClick={togglePlatformClosed}
+                className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                  platformClosed
+                    ? "bg-[#059669] text-white"
+                    : "bg-[#DC2626] text-white"
+                }`}
+              >
+                {platformClosed ? "إعادة فتح المنصة" : "إغلاق المنصة"}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 1. Master Vault Address Changer */}
+        <section className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-[#0F172A]">
+                إدارة عنوان المحفظة الأساسية (توجيه أموال الاشتراكات)
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                يمكن للمشغل تغيير عنوان الاستقبال لتوجيه مدفوعات الباقات القادمة
+                إلى محفظة أخرى.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={refreshVaultBalance}
+              disabled={isRefreshingVault}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#F1F5F9] text-xs font-semibold text-[#0F172A] cursor-pointer shrink-0"
+            >
+              <i
+                className={`fa-solid fa-arrows-rotate text-[12px] ${
+                  isRefreshingVault ? "animate-spin" : ""
+                }`}
+              />
+              تحديث رصيد Sepolia
+            </button>
+          </div>
+
+          <div className="text-xs flex flex-wrap items-center gap-2">
+            <span className="text-[#64748B]">العنوان النشط حالياً:</span>
+            <code className="font-mono text-[#0F172A] bg-[#F8FAFC] px-2.5 py-1 rounded border border-[#E2E8F0] break-all">
+              {masterVaultAddress}
+            </code>
+            <a
+              href={`${SEPOLIA_EXPLORER_URL}/address/${masterVaultAddress}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#2563EB] hover:underline font-medium"
+            >
+              Etherscan
+            </a>
+          </div>
+
+          <form
+            onSubmit={handleUpdateVault}
+            className="flex flex-col sm:flex-row gap-2.5"
+          >
+            <input
+              type="text"
+              dir="ltr"
+              value={newVaultAddress}
+              onChange={(e) => setNewVaultAddress(e.target.value)}
+              placeholder="0x..."
+              className="flex-1 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-2 text-xs font-mono text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white font-semibold text-xs cursor-pointer shrink-0"
+            >
+              تحديث عنوان الاستقبال
+            </button>
+          </form>
+        </section>
+
+        {/* 2. Withdrawals Control Queue */}
+        <section className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-[#0F172A]">
+                التحكم في طلبات السحب (Withdrawals Queue)
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                الموافقة والدفع المؤقت أو التعليق أو الرفض مع سبب مخصص.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-[#64748B]">سبب الرفض:</span>
+              <input
+                type="text"
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                className="rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] px-3 py-1.5 text-xs text-[#0F172A] w-60"
+              />
+            </div>
+          </div>
+
+          {withdrawalRequests.length === 0 ? (
+            <p className="text-xs text-[#64748B] py-8 text-center">
+              لا توجد طلبات سحب مسجلة حتى الآن.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] text-[#64748B] bg-[#F8FAFC]">
+                    <th className="py-3 px-4 font-semibold">رقم الطلب</th>
+                    <th className="py-3 px-4 font-semibold">المحفظة</th>
+                    <th className="py-3 px-4 font-semibold">المبلغ</th>
+                    <th className="py-3 px-4 font-semibold">الحالة</th>
+                    <th className="py-3 px-4 font-semibold">الملاحظة</th>
+                    <th className="py-3 px-4 font-semibold">إجراء المشغل</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {withdrawalRequests.map((req) => (
+                    <tr key={req.id}>
+                      <td className="py-3 px-4 font-mono font-semibold text-[#0F172A]">
+                        {req.id}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[#475569]">
+                        {shortenAddress(req.walletAddress)}
+                      </td>
+                      <td className="py-3 px-4 font-bold text-[#0F172A] tabular-nums">
+                        {formatUsd(req.amountUsd)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                            req.status === "approved"
+                              ? "bg-[#ECFDF5] text-[#059669]"
+                              : req.status === "rejected"
+                              ? "bg-[#FEF2F2] text-[#DC2626]"
+                              : "bg-[#FEF3C7] text-[#D97706]"
+                          }`}
+                        >
+                          {req.status === "approved"
+                            ? "تمت الموافقة"
+                            : req.status === "rejected"
+                            ? "مرفوض"
+                            : "قيد المراجعة"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-[#64748B] max-w-xs">
+                        <p>{req.reason || "-"}</p>
+                        {req.txHash && (
+                          <a
+                            href={`${SEPOLIA_EXPLORER_URL}/tx/${req.txHash}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#2563EB] hover:underline font-mono text-[11px]"
+                          >
+                            Etherscan
+                          </a>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isPayingWithdrawalId === req.id}
+                            onClick={() => approveAndPayWithdrawal(req)}
+                            className="px-2.5 py-1 rounded-md bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#2563EB] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {isPayingWithdrawalId === req.id
+                              ? "جاري الدفع..."
+                              : "دفع فعلي"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateWithdrawalStatus(
+                                req.id,
+                                "approved",
+                                "تمت الموافقة اليدوية من الإدارة"
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-md bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[#059669] font-semibold cursor-pointer"
+                          >
+                            موافقة
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateWithdrawalStatus(
+                                req.id,
+                                "pending",
+                                "بانتظار المراجعة الفنية"
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-md bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#D97706] font-semibold cursor-pointer"
+                          >
+                            تعليق
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateWithdrawalStatus(
+                                req.id,
+                                "rejected",
+                                rejectReason
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-md bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] font-semibold cursor-pointer"
+                          >
+                            رفض
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* 3. User Accounts & Suspension Management */}
+        <section className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-[#0F172A]">
+                إدارة حسابات المستخدمين وتعليقها
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                تعليق أي محفظة لمنعها من المهام أو الاشتراك أو السحب.
+              </p>
+            </div>
+
+            <form onSubmit={handleManualSuspend} className="flex gap-2">
+              <input
+                type="text"
+                dir="ltr"
+                value={manualSuspendAddr}
+                onChange={(e) => setManualSuspendAddr(e.target.value)}
+                placeholder="تعليق عنوان 0x..."
+                className="rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] px-3 py-1.5 text-xs font-mono text-[#0F172A] w-56"
+              />
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold text-xs cursor-pointer"
+              >
+                تعليق / تفعيل
+              </button>
+            </form>
+          </div>
+
+          {trackedUsers.length === 0 ? (
+            <p className="text-xs text-[#64748B] py-8 text-center">
+              لا توجد محافظ متصلة مسجلة في هذا المتصفح بعد.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] text-[#64748B] bg-[#F8FAFC]">
+                    <th className="py-3 px-4 font-semibold">المحفظة الفرعية</th>
+                    <th className="py-3 px-4 font-semibold">عنوان MetaMask</th>
+                    <th className="py-3 px-4 font-semibold">الرصيد الداخلي</th>
+                    <th className="py-3 px-4 font-semibold">الباقات</th>
+                    <th className="py-3 px-4 font-semibold">الحالة</th>
+                    <th className="py-3 px-4 font-semibold">التحكم</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {trackedUsers.map((u) => (
+                    <tr key={u.walletAddress}>
+                      <td className="py-3 px-4 font-mono font-semibold text-[#0F172A]">
+                        {u.state.subWalletId}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[#475569]">
+                        {u.walletAddress}
+                      </td>
+                      <td className="py-3 px-4 font-bold text-[#0F172A] tabular-nums">
+                        {formatUsd(u.state.internalBalanceUsd)}
+                      </td>
+                      <td className="py-3 px-4 text-[#475569] tabular-nums">
+                        {u.state.subscribedPackages.length}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                            u.isSuspended
+                              ? "bg-[#FEF2F2] text-[#DC2626]"
+                              : "bg-[#ECFDF5] text-[#059669]"
+                          }`}
+                        >
+                          {u.isSuspended ? "معلق" : "نشط"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <button
+                          type="button"
+                          onClick={() => toggleSuspendAccount(u.walletAddress)}
+                          className={`px-3 py-1.5 rounded-md font-semibold text-xs cursor-pointer ${
+                            u.isSuspended
+                              ? "bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[#059669]"
+                              : "bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626]"
+                          }`}
+                        >
+                          {u.isSuspended ? "رفع التعليق" : "تعليق الحساب"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

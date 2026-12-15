@@ -9,6 +9,9 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@fortawesome/fontawesome-free": "^7.3.1",
+    "ethers": "^6.17.0",
+    "mysql2": "^3.27.0",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
