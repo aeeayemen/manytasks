@@ -44,6 +44,29 @@ export function AdminDashboard() {
   const [serverUsers, setServerUsers] = useState<TrackedUserAccount[] | null>(
     null
   );
+  const [adsStats, setAdsStats] = useState<{
+    totalScheduledAds: number;
+    lastScheduledDate: string | null;
+    todayAds: {
+      id: string;
+      title: string;
+      category: string;
+      advertiser: string;
+      durationSec: number;
+      rewardUsd: number;
+    }[];
+  } | null>(null);
+  const [newAdTitle, setNewAdTitle] = useState("");
+  const [newAdCategory] = useState("إعلانات مميزة");
+  const [newAdAdvertiser, setNewAdAdvertiser] = useState("");
+  const [newAdDate, setNewAdDate] = useState("");
+  const [isExtendingYear, setIsExtendingYear] = useState(false);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setNewAdDate(new Date().toISOString().slice(0, 10));
+    });
+  }, []);
 
   const loadServerUsers = useCallback(async () => {
     try {
@@ -52,9 +75,24 @@ export function AdminDashboard() {
       const data = (await res.json()) as {
         configured: boolean;
         users?: TrackedUserAccount[];
+        scheduledAdsStats?: {
+          totalScheduledAds: number;
+          lastScheduledDate: string | null;
+          todayAds: {
+            id: string;
+            title: string;
+            category: string;
+            advertiser: string;
+            durationSec: number;
+            rewardUsd: number;
+          }[];
+        };
       };
       if (data.configured && data.users) {
         setServerUsers(data.users);
+      }
+      if (data.configured && data.scheduledAdsStats) {
+        setAdsStats(data.scheduledAdsStats);
       }
     } catch {
       // Fallback to localStorage users
@@ -121,6 +159,76 @@ export function AdminDashboard() {
     }
     toggleSuspendAccount(manualSuspendAddr.trim());
     setManualSuspendAddr("");
+  };
+
+  const handleCreateScheduledAd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAdTitle.trim()) return;
+    try {
+      const res = await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_scheduled_ad",
+          title: newAdTitle.trim(),
+          category: newAdCategory.trim() || "إعلانات مميزة",
+          advertiser: newAdAdvertiser.trim() || "شريك معلن",
+          scheduledDate: newAdDate,
+        }),
+      });
+      if (res.ok) {
+        setNewAdTitle("");
+        setNewAdAdvertiser("");
+        addToast(
+          "success",
+          "تمت جدولة الإعلان",
+          `تمت إضافة الإعلان لتاريخ ${newAdDate}.`
+        );
+        await loadServerUsers();
+      }
+    } catch {
+      addToast("error", "تعذر إضافة الإعلان", "تحقق من الاتصال بقاعدة البيانات.");
+    }
+  };
+
+  const handleDeleteScheduledAd = async (id: string) => {
+    try {
+      const res = await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete_scheduled_ad", id }),
+      });
+      if (res.ok) {
+        addToast("info", "تم حذف الإعلان", "تمت إزالة الإعلان من الجدول.");
+        await loadServerUsers();
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleExtendYearAds = async () => {
+    setIsExtendingYear(true);
+    try {
+      const res = await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "extend_year_ads" }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { added?: number };
+        addToast(
+          "success",
+          "تم تمديد جدول الإعلانات",
+          `تمت إضافة ${data.added || 2190} إعلاناً مجدولاً لسنة إضافية كاملة.`
+        );
+        await loadServerUsers();
+      }
+    } catch {
+      addToast("error", "تعذر التمديد", "حدث خطأ أثناء توليد الإعلانات.");
+    } finally {
+      setIsExtendingYear(false);
+    }
   };
 
   if (!isAuthenticated) {
@@ -558,6 +666,7 @@ export function AdminDashboard() {
               <table className="w-full text-right text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-[#E2E8F0] text-[#64748B] bg-[#F8FAFC]">
+                    <th className="py-3 px-4 font-semibold">المستخدم</th>
                     <th className="py-3 px-4 font-semibold">المحفظة الفرعية</th>
                     <th className="py-3 px-4 font-semibold">عنوان MetaMask</th>
                     <th className="py-3 px-4 font-semibold">الرصيد الداخلي</th>
@@ -568,12 +677,25 @@ export function AdminDashboard() {
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
                   {trackedUsers.map((u) => (
-                    <tr key={u.walletAddress}>
+                    <tr key={u.authUser?.id || u.walletAddress}>
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-[#0F172A]">
+                          {u.authUser?.fullName || "مستخدم محلي"}
+                        </p>
+                        {u.authUser?.email && (
+                          <p className="text-[11px] text-[#64748B] font-mono">
+                            {u.authUser.email}
+                          </p>
+                        )}
+                      </td>
                       <td className="py-3 px-4 font-mono font-semibold text-[#0F172A]">
                         {u.state.subWalletId}
                       </td>
                       <td className="py-3 px-4 font-mono text-[#475569]">
-                        {u.walletAddress}
+                        {u.authUser?.walletAddress ||
+                          (u.walletAddress.startsWith("0x")
+                            ? u.walletAddress
+                            : "غير مربوطة")}
                       </td>
                       <td className="py-3 px-4 font-bold text-[#0F172A] tabular-nums">
                         {formatUsd(u.state.internalBalanceUsd)}
@@ -603,6 +725,112 @@ export function AdminDashboard() {
                           }`}
                         >
                           {u.isSuspended ? "رفع التعليق" : "تعليق الحساب"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* 4. Scheduled Ads Manager (365-Day Auto Schedule) */}
+        <section className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-[#0F172A]">
+                جدولة الإعلانات اليومية (تجدد تلقائي يومي)
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
+                {adsStats
+                  ? `إجمالي الإعلانات المجدولة في MySQL: ${adsStats.totalScheduledAds} إعلان (تغطية حتى ${adsStats.lastScheduledDate || "-"})`
+                  : "يتم توليد 365 يوماً مقدماً تلقائياً عند الاتصال بقاعدة البيانات."}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={!dbConnected || isExtendingYear}
+              onClick={handleExtendYearAds}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <i className="fa-solid fa-calendar-plus text-[12px]" />
+              {isExtendingYear
+                ? "جاري التوليد..."
+                : "توليد سنة إضافية (+365 يوم)"}
+            </button>
+          </div>
+
+          <form
+            onSubmit={handleCreateScheduledAd}
+            className="p-5 border-b border-[#E2E8F0] bg-[#F8FAFC] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
+          >
+            <input
+              type="text"
+              required
+              value={newAdTitle}
+              onChange={(e) => setNewAdTitle(e.target.value)}
+              placeholder="عنوان الإعلان الجديد..."
+              className="lg:col-span-2 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0F172A]"
+            />
+            <input
+              type="text"
+              value={newAdAdvertiser}
+              onChange={(e) => setNewAdAdvertiser(e.target.value)}
+              placeholder="اسم المعلن"
+              className="rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0F172A]"
+            />
+            <input
+              type="date"
+              dir="ltr"
+              value={newAdDate}
+              onChange={(e) => setNewAdDate(e.target.value)}
+              className="rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] px-3 py-2 text-xs text-[#0F172A]"
+            />
+            <button
+              type="submit"
+              disabled={!dbConnected}
+              className="rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold px-4 py-2 cursor-pointer disabled:opacity-50"
+            >
+              إضافة إعلان
+            </button>
+          </form>
+
+          {adsStats && adsStats.todayAds.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] text-[#64748B] bg-[#F8FAFC]">
+                    <th className="py-2.5 px-4 font-semibold">إعلانات اليوم</th>
+                    <th className="py-2.5 px-4 font-semibold">المعلن</th>
+                    <th className="py-2.5 px-4 font-semibold">التصنيف</th>
+                    <th className="py-2.5 px-4 font-semibold">المكافأة</th>
+                    <th className="py-2.5 px-4 font-semibold">إجراء</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {adsStats.todayAds.map((ad) => (
+                    <tr key={ad.id}>
+                      <td className="py-2.5 px-4 font-semibold text-[#0F172A]">
+                        {ad.title}
+                      </td>
+                      <td className="py-2.5 px-4 text-[#475569]">
+                        {ad.advertiser}
+                      </td>
+                      <td className="py-2.5 px-4 text-[#64748B]">
+                        {ad.category}
+                      </td>
+                      <td className="py-2.5 px-4 font-bold text-[#059669] tabular-nums">
+                        {formatUsd(ad.rewardUsd)}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteScheduledAd(ad.id)}
+                          className="text-[#DC2626] hover:underline font-semibold cursor-pointer"
+                        >
+                          حذف
                         </button>
                       </td>
                     </tr>

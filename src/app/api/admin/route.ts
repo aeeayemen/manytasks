@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { RowDataPacket } from "mysql2";
 import { ensureSchema, getPool, isMysqlConfigured } from "@/lib/db";
+import { buildScheduledAdsRows } from "@/lib/adsSeeder";
 
 const SERVER_ADMIN_PASSCODE = process.env.ADMIN_PASSCODE || "admin123";
 
@@ -19,7 +20,7 @@ export async function GET() {
     const settings = settingsRows[0];
 
     const [userRows] = await pool.query<RowDataPacket[]>(
-      "SELECT * FROM users ORDER BY updated_at DESC"
+      "SELECT * FROM auth_users ORDER BY updated_at DESC"
     );
 
     const [pkgCountRows] = await pool.query<RowDataPacket[]>(
@@ -34,6 +35,13 @@ export async function GET() {
       "SELECT id, wallet_address, sub_wallet_id, amount_usd, status, reason, tx_hash, created_at FROM withdrawal_requests ORDER BY created_at DESC"
     );
 
+    const [adsStatsRows] = await pool.query<RowDataPacket[]>(
+      "SELECT COUNT(*) AS total, MAX(scheduled_date) AS max_date FROM scheduled_ads WHERE is_active = 1"
+    );
+    const [todayAdsRows] = await pool.query<RowDataPacket[]>(
+      "SELECT id, title, category, advertiser, duration_sec, reward_usd, scheduled_date FROM scheduled_ads WHERE scheduled_date = CURDATE() AND is_active = 1 ORDER BY id ASC"
+    );
+
     return NextResponse.json({
       configured: true,
       adminSettings: {
@@ -42,8 +50,16 @@ export async function GET() {
         platformClosed: Boolean(settings?.platform_closed),
       },
       users: userRows.map((u) => ({
-        walletAddress: u.wallet_address as string,
+        walletAddress: (u.wallet_address as string) || (u.id as string),
         isSuspended: Boolean(u.is_suspended),
+        authUser: {
+          id: u.id as string,
+          fullName: u.full_name as string,
+          email: u.email as string,
+          phone: (u.phone as string) || null,
+          subWalletId: u.sub_wallet_id as string,
+          walletAddress: (u.wallet_address as string) || null,
+        },
         state: {
           subWalletId: u.sub_wallet_id as string,
           internalBalanceUsd: Number(u.internal_balance_usd),
@@ -53,7 +69,7 @@ export async function GET() {
           demoInjectedUsd: Number(u.demo_injected_usd),
           watchedAdIds: [],
           subscribedPackages: Array.from({
-            length: pkgCountMap.get(u.wallet_address as string) || 0,
+            length: pkgCountMap.get(u.id as string) || 0,
           }),
           referralCount: Number(u.referral_count),
           logs: [],
@@ -69,6 +85,22 @@ export async function GET() {
         txHash: (r.tx_hash as string) || undefined,
         createdAt: new Date(r.created_at as string).toISOString(),
       })),
+      scheduledAdsStats: {
+        totalScheduledAds: Number(adsStatsRows[0]?.total || 0),
+        lastScheduledDate: adsStatsRows[0]?.max_date
+          ? new Date(adsStatsRows[0].max_date as string)
+              .toISOString()
+              .slice(0, 10)
+          : null,
+        todayAds: todayAdsRows.map((a) => ({
+          id: a.id as string,
+          title: a.title as string,
+          category: a.category as string,
+          advertiser: a.advertiser as string,
+          durationSec: Number(a.duration_sec),
+          rewardUsd: Number(a.reward_usd),
+        })),
+      },
     });
   } catch (err: unknown) {
     return NextResponse.json(
@@ -87,7 +119,10 @@ export async function POST(req: NextRequest) {
     if (passcode === SERVER_ADMIN_PASSCODE) {
       return NextResponse.json({ ok: true });
     }
-    return NextResponse.json({ ok: false, error: "Invalid passcode" }, { status: 401 });
+    return NextResponse.json(
+      { ok: false, error: "Invalid passcode" },
+      { status: 401 }
+    );
   }
 
   if (!isMysqlConfigured()) {
@@ -126,17 +161,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "toggle_suspend") {
-      const walletAddress = ((body.walletAddress as string) || "").toLowerCase();
-      const clean = walletAddress.replace(/^0x/i, "").toUpperCase();
-      const subId = `SUB-${clean.slice(0, 4)}-${clean.slice(-4)}`;
-
+      const identifier = ((body.walletAddress as string) || "").trim();
       await pool.query(
-        "INSERT IGNORE INTO users (wallet_address, sub_wallet_id, is_suspended) VALUES (?, ?, 0)",
-        [walletAddress, subId]
-      );
-      await pool.query(
-        "UPDATE users SET is_suspended = NOT is_suspended WHERE wallet_address = ?",
-        [walletAddress]
+        "UPDATE auth_users SET is_suspended = NOT is_suspended WHERE id = ? OR LOWER(wallet_address) = ?",
+        [identifier, identifier.toLowerCase()]
       );
       return NextResponse.json({ ok: true });
     }
@@ -152,6 +180,61 @@ export async function POST(req: NextRequest) {
         [status, reason, txHash, id]
       );
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === "create_scheduled_ad") {
+      const title = ((body.title as string) || "").trim();
+      const category = ((body.category as string) || "إعلانات مميزة").trim();
+      const advertiser = ((body.advertiser as string) || "شريك معلن").trim();
+      const durationSec = Math.max(3, Number(body.durationSec || 5));
+      const rewardUsd = Math.max(0.05, Number(body.rewardUsd || 0.1));
+      const scheduledDate = ((body.scheduledDate as string) || "").trim();
+
+      if (!title || !scheduledDate) {
+        return NextResponse.json(
+          { error: "يرجى إدخال عنوان الإعلان وتاريخ الجدولة" },
+          { status: 400 }
+        );
+      }
+
+      const id = `ad-custom-${Date.now()}`;
+      await pool.query(
+        "INSERT INTO scheduled_ads (id, title, category, advertiser, duration_sec, reward_usd, icon_class, scheduled_date) VALUES (?, ?, ?, ?, ?, ?, 'fa-solid fa-bullhorn', ?)",
+        [id, title, category, advertiser, durationSec, rewardUsd, scheduledDate]
+      );
+      return NextResponse.json({ ok: true, id });
+    }
+
+    if (action === "delete_scheduled_ad") {
+      const id = body.id as string;
+      await pool.query("DELETE FROM scheduled_ads WHERE id = ?", [id]);
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "extend_year_ads") {
+      const [maxRows] = await pool.query<RowDataPacket[]>(
+        "SELECT MAX(scheduled_date) AS max_date FROM scheduled_ads"
+      );
+      const base = maxRows[0]?.max_date
+        ? new Date(maxRows[0].max_date as string)
+        : new Date();
+      const nextStart = new Date(
+        Date.UTC(
+          base.getUTCFullYear(),
+          base.getUTCMonth(),
+          base.getUTCDate() + 1
+        )
+      );
+      const rows = buildScheduledAdsRows(nextStart, 365, 6);
+      const batchSize = 500;
+      for (let i = 0; i < rows.length; i += batchSize) {
+        const chunk = rows.slice(i, i + batchSize);
+        await pool.query(
+          "INSERT IGNORE INTO scheduled_ads (id, title, category, advertiser, duration_sec, reward_usd, icon_class, scheduled_date) VALUES ?",
+          [chunk]
+        );
+      }
+      return NextResponse.json({ ok: true, added: rows.length });
     }
 
     return NextResponse.json({ error: "Unknown admin action" }, { status: 400 });

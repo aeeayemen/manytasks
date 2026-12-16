@@ -19,6 +19,7 @@ import {
 import {
   AD_REWARD_USD,
   DEFAULT_MASTER_VAULT_ADDRESS,
+  MOCK_ADS,
   REFERRAL_BONUS_USD,
   SEPOLIA_CHAIN_HEX,
   SEPOLIA_CHAIN_ID,
@@ -30,6 +31,8 @@ import {
 } from "@/lib/constants";
 import {
   ActivityLog,
+  AuthUserProfile,
+  MockAd,
   PackagePlan,
   ToastMessage,
   ToastType,
@@ -112,6 +115,10 @@ interface SimulationContextValue {
   getAllTrackedUsers: () => TrackedUserAccount[];
   dbConnected: boolean;
   syncFromServer: () => Promise<void>;
+  authUser: AuthUserProfile | null;
+  isAuthLoading: boolean;
+  logoutAccount: () => Promise<void>;
+  dailyAds: MockAd[];
 }
 
 const SimulationContext = createContext<SimulationContextValue | undefined>(
@@ -185,13 +192,21 @@ export function SimulationProvider({
     string | null
   >(null);
   const [dbConnected, setDbConnected] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [dailyAds, setDailyAds] = useState<MockAd[]>(MOCK_ADS);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const isAccountSuspended = useMemo(() => {
-    if (!account) return false;
-    return suspendedAccounts.includes(account.toLowerCase());
-  }, [account, suspendedAccounts]);
+    if (authUser && suspendedAccounts.includes(authUser.id.toLowerCase())) {
+      return true;
+    }
+    if (account && suspendedAccounts.includes(account.toLowerCase())) {
+      return true;
+    }
+    return false;
+  }, [account, authUser, suspendedAccounts]);
 
   const isCorrectNetwork = chainId === SEPOLIA_CHAIN_ID;
   const masterVaultBalanceUsd = useMemo(
@@ -255,6 +270,8 @@ export function SimulationProvider({
       if (!res.ok) return;
       const data = (await res.json()) as {
         configured: boolean;
+        authenticated?: boolean;
+        authUser?: AuthUserProfile;
         isSuspended?: boolean;
         adminSettings?: {
           masterVaultAddress: string;
@@ -263,10 +280,12 @@ export function SimulationProvider({
         };
         withdrawalRequests?: WithdrawalRequest[];
         userState?: WalletSimulationState;
+        dailyAds?: MockAd[];
       };
 
       if (!data.configured) {
         setDbConnected(false);
+        setIsAuthLoading(false);
         return;
       }
 
@@ -280,18 +299,27 @@ export function SimulationProvider({
         setPlatformClosed(data.adminSettings.platformClosed);
       }
 
+      if (!data.authenticated || !data.authUser) {
+        setAuthUser(null);
+        setSimState(createInitialState(null));
+        setIsAuthLoading(false);
+        return;
+      }
+
+      setAuthUser(data.authUser);
+
       if (data.withdrawalRequests) {
         setWithdrawalRequests(data.withdrawalRequests);
       }
 
-      if (account && typeof data.isSuspended === "boolean") {
+      if (typeof data.isSuspended === "boolean") {
+        const userIdLower = data.authUser.id.toLowerCase();
         setSuspendedAccounts((prev) => {
-          const lower = account.toLowerCase();
-          if (data.isSuspended && !prev.includes(lower)) {
-            return [...prev, lower];
+          if (data.isSuspended && !prev.includes(userIdLower)) {
+            return [...prev, userIdLower];
           }
-          if (!data.isSuspended && prev.includes(lower)) {
-            return prev.filter((a) => a !== lower);
+          if (!data.isSuspended && prev.includes(userIdLower)) {
+            return prev.filter((a) => a !== userIdLower);
           }
           return prev;
         });
@@ -300,8 +328,12 @@ export function SimulationProvider({
       if (data.userState) {
         setSimState(data.userState);
       }
+      if (data.dailyAds && data.dailyAds.length > 0) {
+        setDailyAds(data.dailyAds);
+      }
+      setIsAuthLoading(false);
     } catch {
-      // Keep local fallback on network error
+      setIsAuthLoading(false);
     }
   }, [account]);
 
@@ -705,13 +737,24 @@ export function SimulationProvider({
     );
   }, [addToast]);
 
+  const logoutAccount = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Ignore
+    }
+    setAuthUser(null);
+    setSimState(createInitialState(null));
+    addToast("info", "تم تسجيل الخروج", "تم تسجيل الخروج من حسابك بنجاح.");
+  }, [addToast]);
+
   const completeAd = useCallback(
     (adId: string, title: string) => {
-      if (!account) {
+      if (!account && !authUser) {
         addToast(
           "warning",
-          "يرجى ربط المحفظة أولاً",
-          "قم بربط محفظة MetaMask لتسجيل أرباح الإعلانات في محفظتك الفرعية."
+          "يرجى تسجيل الدخول أولاً",
+          "قم بتسجيل الدخول أو ربط محفظة MetaMask لتسجيل أرباح الإعلانات."
         );
         return;
       }
@@ -914,11 +957,11 @@ export function SimulationProvider({
   );
 
   const simulateReferral = useCallback(() => {
-    if (!account) {
+    if (!account && !authUser) {
       addToast(
         "warning",
-        "يرجى ربط المحفظة أولاً",
-        "قم بربط محفظة MetaMask لتسجيل إحالة جديدة."
+        "يرجى تسجيل الدخول أولاً",
+        "قم بتسجيل الدخول أو ربط محفظة MetaMask لتسجيل إحالة جديدة."
       );
       return;
     }
@@ -968,11 +1011,11 @@ export function SimulationProvider({
   }, [account, addToast, persistState]);
 
   const fillBalanceToThreshold = useCallback(() => {
-    if (!account) {
+    if (!account && !authUser) {
       addToast(
         "warning",
-        "يرجى ربط المحفظة أولاً",
-        "قم بربط محفظة MetaMask لتفعيل مكافأة الترحيب."
+        "يرجى تسجيل الدخول أولاً",
+        "قم بتسجيل الدخول لتفعيل مكافأة الترحيب."
       );
       return;
     }
@@ -1021,11 +1064,11 @@ export function SimulationProvider({
   }, [account, addToast, persistState, simState.internalBalanceUsd]);
 
   const attemptWithdrawal = useCallback(async () => {
-    if (!account) {
+    if (!account && !authUser) {
       addToast(
         "warning",
-        "يرجى ربط المحفظة أولاً",
-        "قم بربط محفظة MetaMask لاختبار السحب."
+        "يرجى تسجيل الدخول أولاً",
+        "قم بتسجيل الدخول أو ربط محفظة MetaMask لطلب السحب."
       );
       return;
     }
@@ -1083,7 +1126,7 @@ export function SimulationProvider({
       // Record withdrawal request for Operator Admin Panel
       const newReq: WithdrawalRequest = {
         id: `WD-${Math.floor(1000 + Math.random() * 9000)}`,
-        walletAddress: account,
+        walletAddress: account || authUser?.walletAddress || authUser?.id || "",
         subWalletId: simState.subWalletId,
         amountUsd: requestedUsd,
         status: "pending",
@@ -1099,6 +1142,7 @@ export function SimulationProvider({
           body: JSON.stringify({
             action: "request_withdrawal",
             address: account,
+            walletAddress: account || authUser?.walletAddress || "",
             reason: newReq.reason,
           }),
         });
@@ -1142,9 +1186,9 @@ export function SimulationProvider({
   }, []);
 
   const resetSimulation = useCallback(() => {
-    if (!account) return;
+    if (!account && !authUser) return;
     const fresh = createInitialState(account);
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && account) {
       window.localStorage.setItem(getStorageKey(account), JSON.stringify(fresh));
     }
     setSimState(fresh);
@@ -1457,6 +1501,10 @@ export function SimulationProvider({
     getAllTrackedUsers,
     dbConnected,
     syncFromServer,
+    authUser,
+    isAuthLoading,
+    logoutAccount,
+    dailyAds,
   };
 
   return (

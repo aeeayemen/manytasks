@@ -2,7 +2,6 @@
 
 import { useSimulation } from "@/context/SimulationContext";
 import {
-  MOCK_ADS,
   SEPOLIA_EXPLORER_URL,
   WITHDRAWAL_THRESHOLD_USD,
   formatUsd,
@@ -27,12 +26,13 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
     connectWallet,
     switchToSepolia,
     simState,
-    fillBalanceToThreshold,
     attemptWithdrawal,
     isCheckingWithdrawal,
     withdrawalRequests,
     isAccountSuspended,
     resetSimulation,
+    authUser,
+    dailyAds,
   } = useSimulation();
 
   const progressPercent = Math.min(
@@ -42,8 +42,9 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
   const canWithdraw = simState.internalBalanceUsd >= WITHDRAWAL_THRESHOLD_USD;
 
   const adsCompleted = simState.watchedAdIds.length;
-  const adsTotal = MOCK_ADS.length;
-  const dailyGoalPercent = Math.round((adsCompleted / adsTotal) * 100);
+  const adsTotal = dailyAds.length;
+  const dailyGoalPercent =
+    adsTotal > 0 ? Math.round((adsCompleted / adsTotal) * 100) : 0;
 
   const activeTierName =
     simState.subscribedPackages.length > 0
@@ -51,11 +52,15 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
           .packageName
       : "العضوية القياسية";
 
-  const latestUserWithdrawal = account
-    ? withdrawalRequests.find(
-        (r) => r.walletAddress.toLowerCase() === account.toLowerCase()
-      )
-    : undefined;
+  const latestUserWithdrawal =
+    account || authUser
+      ? withdrawalRequests.find(
+          (r) =>
+            (account &&
+              r.walletAddress.toLowerCase() === account.toLowerCase()) ||
+            (authUser && r.subWalletId === authUser.subWalletId)
+        )
+      : undefined;
 
   return (
     <div className="space-y-6">
@@ -115,9 +120,17 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
                 </span>
               </div>
               <p className="text-xs text-[#64748B] mt-1">
+                {authUser ? (
+                  <>
+                    <strong className="text-[#0F172A]">
+                      {authUser.fullName}
+                    </strong>{" "}
+                    ({authUser.email}) •{" "}
+                  </>
+                ) : null}
                 {account
                   ? `متصل بالعنوان: ${shortenAddress(account)} • الرصيد الفعلي: ${userBalanceEth} ETH`
-                  : "اربط محفظة MetaMask لبدء تتبع الرصيد وتنفيذ المهام."}
+                  : "اربط محفظة MetaMask للاشتراك في الباقات واستلام الأرباح."}
               </p>
             </div>
 
@@ -219,11 +232,11 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
                   disabled={
                     !canWithdraw ||
                     isCheckingWithdrawal ||
-                    !account ||
+                    (!account && !authUser) ||
                     isAccountSuspended
                   }
                   className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg font-semibold text-xs transition-colors ${
-                    canWithdraw && account && !isAccountSuspended
+                    canWithdraw && (account || authUser) && !isAccountSuspended
                       ? "bg-[#0F172A] hover:bg-[#1E293B] text-white cursor-pointer"
                       : "bg-[#F1F5F9] text-[#94A3B8] border border-[#E2E8F0] cursor-not-allowed"
                   }`}
@@ -234,16 +247,6 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
                     } text-[13px]`}
                   />
                   {isCheckingWithdrawal ? "جاري المعالجة..." : "سحب الأرباح"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={fillBalanceToThreshold}
-                  disabled={!account || isAccountSuspended}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-[#2563EB] font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <i className="fa-solid fa-gift text-[13px]" />
-                  تفعيل مكافأة الترحيب ($1,000)
                 </button>
               </div>
 

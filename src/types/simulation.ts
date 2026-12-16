@@ -94,8 +94,18 @@ export interface WithdrawalRequest {
   createdAt: string;
 }
 
+export interface AuthUserProfile {
+  id: string;
+  fullName: string;
+  email: string;
+  phone?: string | null;
+  subWalletId: string;
+  walletAddress?: string | null;
+}
+
 export interface TrackedUserAccount {
   walletAddress: string;
+  authUser?: AuthUserProfile;
   state: WalletSimulationState;
   isSuspended: boolean;
 }

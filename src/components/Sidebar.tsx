@@ -1,7 +1,7 @@
 "use client";
 
 import { useSimulation } from "@/context/SimulationContext";
-import { MOCK_ADS, formatUsd } from "@/lib/constants";
+import { formatUsd } from "@/lib/constants";
 
 export type DashboardTab = "overview" | "ads" | "packages" | "referrals";
 
@@ -18,11 +18,11 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
-  const { ethUsdRate, simState } = useSimulation();
+  const { ethUsdRate, simState, dailyAds } = useSimulation();
 
   const remainingAds = Math.max(
     0,
-    MOCK_ADS.length - simState.watchedAdIds.length
+    dailyAds.length - simState.watchedAdIds.length
   );
 
   const navItems: {

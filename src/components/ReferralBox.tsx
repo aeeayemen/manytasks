@@ -5,18 +5,13 @@ import { useSimulation } from "@/context/SimulationContext";
 import { REFERRAL_BONUS_USD, formatUsd } from "@/lib/constants";
 
 export function ReferralBox() {
-  const {
-    account,
-    simState,
-    simulateReferral,
-    addToast,
-    isAccountSuspended,
-  } = useSimulation();
+  const { account, authUser, simState, addToast } = useSimulation();
   const [copied, setCopied] = useState(false);
 
-  const referralLink = account
-    ? `https://novapay.demo/?ref=${account}`
-    : "https://novapay.demo/?ref=CONNECT_WALLET";
+  const refIdentifier = authUser?.subWalletId || account;
+  const referralLink = refIdentifier
+    ? `${typeof window !== "undefined" ? window.location.origin : "https://novapay.demo"}/?ref=${refIdentifier}`
+    : "https://novapay.demo/?ref=LOGIN_FIRST";
 
   const handleCopy = async () => {
     try {
@@ -34,7 +29,8 @@ export function ReferralBox() {
       <div>
         <h2 className="text-lg font-bold text-[#0F172A]">نظام الإحالات</h2>
         <p className="text-xs text-[#64748B] mt-0.5">
-          شارك رابط الدعوة الخاص بك واحصل على {formatUsd(REFERRAL_BONUS_USD)} مقابل كل صديق يشترك في المنصة.
+          شارك رابط الدعوة الخاص بك واحصل على {formatUsd(REFERRAL_BONUS_USD)}{" "}
+          تلقائياً في محفظتك عند تسجيل صديق واشتراكه في إحدى الباقات.
         </p>
       </div>
 
@@ -62,33 +58,21 @@ export function ReferralBox() {
         </div>
 
         {/* Sleek Horizontal Referral Link Bar */}
-        <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
-          <div className="flex-1 flex items-center gap-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] px-3 py-2">
-            <i className="fa-solid fa-link text-[#64748B] text-[14px] shrink-0" />
-            <input
-              type="text"
-              readOnly
-              dir="ltr"
-              value={referralLink}
-              className="w-full bg-transparent text-xs font-mono text-[#0F172A] focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="px-3 py-1.5 rounded-md border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F1F5F9] text-xs font-semibold text-[#0F172A] shrink-0 cursor-pointer"
-            >
-              {copied ? "تم النسخ" : "نسخ الرابط"}
-            </button>
-          </div>
-
+        <div className="flex items-center gap-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] px-3 py-2">
+          <i className="fa-solid fa-link text-[#64748B] text-[14px] shrink-0" />
+          <input
+            type="text"
+            readOnly
+            dir="ltr"
+            value={referralLink}
+            className="w-full bg-transparent text-xs font-mono text-[#0F172A] focus:outline-none"
+          />
           <button
             type="button"
-            onClick={simulateReferral}
-            disabled={!account || isAccountSuspended}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            onClick={handleCopy}
+            className="px-3.5 py-1.5 rounded-md bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
           >
-            <i className="fa-solid fa-user-plus text-[13px]" />
-            دعوة صديق عبر الرابط (+$100)
+            {copied ? "تم النسخ" : "نسخ الرابط"}
           </button>
         </div>
       </div>

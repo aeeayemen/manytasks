@@ -1,20 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { RowDataPacket } from "mysql2";
 import { ensureSchema, getPool, isMysqlConfigured } from "@/lib/db";
-import { DEFAULT_MASTER_VAULT_ADDRESS } from "@/lib/constants";
-
-function generateSubWalletId(address: string): string {
-  const clean = address.replace(/^0x/i, "").toUpperCase();
-  return `SUB-${clean.slice(0, 4)}-${clean.slice(-4)}`;
-}
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
+import { DEFAULT_MASTER_VAULT_ADDRESS, MOCK_ADS } from "@/lib/constants";
 
 export async function GET(req: NextRequest) {
   if (!isMysqlConfigured()) {
     return NextResponse.json({ configured: false });
   }
 
-  const address = req.nextUrl.searchParams.get("address")?.toLowerCase();
-  const ref = req.nextUrl.searchParams.get("ref")?.toLowerCase() || null;
+  const metaMaskAddress =
+    req.nextUrl.searchParams.get("address")?.toLowerCase() || null;
 
   try {
     await ensureSchema();
@@ -29,8 +25,85 @@ export async function GET(req: NextRequest) {
       platform_closed: 0,
     };
 
+    const adminSettings = {
+      masterVaultAddress: settings.master_vault_address as string,
+      withdrawalsPaused: Boolean(settings.withdrawals_paused),
+      platformClosed: Boolean(settings.platform_closed),
+    };
+
+    const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+    const authUserId = verifySessionToken(token);
+
+    if (!authUserId) {
+      return NextResponse.json({
+        configured: true,
+        authenticated: false,
+        adminSettings,
+      });
+    }
+
+    const [userRows] = await pool.query<RowDataPacket[]>(
+      "SELECT * FROM auth_users WHERE id = ?",
+      [authUserId]
+    );
+    const user = userRows[0];
+
+    if (!user) {
+      return NextResponse.json({
+        configured: true,
+        authenticated: false,
+        adminSettings,
+      });
+    }
+
+    // Link MetaMask wallet_address to this account when connected
+    if (
+      metaMaskAddress &&
+      metaMaskAddress.startsWith("0x") &&
+      user.wallet_address !== metaMaskAddress
+    ) {
+      await pool.query(
+        "UPDATE auth_users SET wallet_address = ? WHERE id = ?",
+        [metaMaskAddress, authUserId]
+      );
+      user.wallet_address = metaMaskAddress;
+    }
+
+    const [adRows] = await pool.query<RowDataPacket[]>(
+      "SELECT ad_id FROM watched_ads WHERE wallet_address = ? AND watch_date = CURDATE()",
+      [authUserId]
+    );
+
+    const [todayScheduledRows] = await pool.query<RowDataPacket[]>(
+      "SELECT id, title, category, advertiser, duration_sec, reward_usd, icon_class FROM scheduled_ads WHERE scheduled_date = CURDATE() AND is_active = 1 ORDER BY id ASC"
+    );
+
+    const dailyAds =
+      todayScheduledRows.length > 0
+        ? todayScheduledRows.map((a) => ({
+            id: a.id as string,
+            title: a.title as string,
+            category: a.category as string,
+            advertiser: a.advertiser as string,
+            durationSec: Number(a.duration_sec),
+            rewardUsd: Number(a.reward_usd),
+            iconClass: a.icon_class as string,
+          }))
+        : MOCK_ADS;
+
+    const [pkgRows] = await pool.query<RowDataPacket[]>(
+      "SELECT package_id, package_name, paid_usd, paid_eth, weekly_promise_usd, tx_hash, created_at FROM subscribed_packages WHERE wallet_address = ? ORDER BY created_at DESC",
+      [authUserId]
+    );
+
+    const [logRows] = await pool.query<RowDataPacket[]>(
+      "SELECT id, type, title, amount_usd, tx_hash, details, created_at FROM activity_logs WHERE wallet_address = ? ORDER BY created_at DESC LIMIT 100",
+      [authUserId]
+    );
+
     const [wdRows] = await pool.query<RowDataPacket[]>(
-      "SELECT id, wallet_address, sub_wallet_id, amount_usd, status, reason, tx_hash, created_at FROM withdrawal_requests ORDER BY created_at DESC"
+      "SELECT id, wallet_address, sub_wallet_id, amount_usd, status, reason, tx_hash, created_at FROM withdrawal_requests WHERE sub_wallet_id = ? ORDER BY created_at DESC",
+      [user.sub_wallet_id as string]
     );
 
     const withdrawalRequests = wdRows.map((r) => ({
@@ -44,63 +117,28 @@ export async function GET(req: NextRequest) {
       createdAt: new Date(r.created_at as string).toISOString(),
     }));
 
-    if (!address) {
-      return NextResponse.json({
-        configured: true,
-        adminSettings: {
-          masterVaultAddress: settings.master_vault_address as string,
-          withdrawalsPaused: Boolean(settings.withdrawals_paused),
-          platformClosed: Boolean(settings.platform_closed),
-        },
-        withdrawalRequests,
-      });
-    }
-
-    const subWalletId = generateSubWalletId(address);
-    const validRef = ref && ref !== address && ref.startsWith("0x") ? ref : null;
-
-    await pool.query(
-      `INSERT IGNORE INTO users (wallet_address, sub_wallet_id, referred_by) VALUES (?, ?, ?)`,
-      [address, subWalletId, validRef]
-    );
-
-    const [userRows] = await pool.query<RowDataPacket[]>(
-      "SELECT * FROM users WHERE wallet_address = ?",
-      [address]
-    );
-    const user = userRows[0];
-
-    const [adRows] = await pool.query<RowDataPacket[]>(
-      "SELECT ad_id FROM watched_ads WHERE wallet_address = ?",
-      [address]
-    );
-
-    const [pkgRows] = await pool.query<RowDataPacket[]>(
-      "SELECT package_id, package_name, paid_usd, paid_eth, weekly_promise_usd, tx_hash, created_at FROM subscribed_packages WHERE wallet_address = ? ORDER BY created_at DESC",
-      [address]
-    );
-
-    const [logRows] = await pool.query<RowDataPacket[]>(
-      "SELECT id, type, title, amount_usd, tx_hash, details, created_at FROM activity_logs WHERE wallet_address = ? ORDER BY created_at DESC LIMIT 100",
-      [address]
-    );
-
     return NextResponse.json({
       configured: true,
-      isSuspended: Boolean(user?.is_suspended),
-      adminSettings: {
-        masterVaultAddress: settings.master_vault_address as string,
-        withdrawalsPaused: Boolean(settings.withdrawals_paused),
-        platformClosed: Boolean(settings.platform_closed),
-      },
+      authenticated: true,
+      isSuspended: Boolean(user.is_suspended),
+      adminSettings,
       withdrawalRequests,
+      authUser: {
+        id: user.id as string,
+        fullName: user.full_name as string,
+        email: user.email as string,
+        phone: (user.phone as string) || null,
+        subWalletId: user.sub_wallet_id as string,
+        walletAddress: (user.wallet_address as string) || null,
+      },
+      dailyAds,
       userState: {
-        subWalletId: (user?.sub_wallet_id as string) || subWalletId,
-        internalBalanceUsd: Number(user?.internal_balance_usd || 0),
-        adRewardsUsd: Number(user?.ad_rewards_usd || 0),
-        packagePromisesUsd: Number(user?.package_promises_usd || 0),
-        referralBonusesUsd: Number(user?.referral_bonuses_usd || 0),
-        demoInjectedUsd: Number(user?.demo_injected_usd || 0),
+        subWalletId: user.sub_wallet_id as string,
+        internalBalanceUsd: Number(user.internal_balance_usd || 0),
+        adRewardsUsd: Number(user.ad_rewards_usd || 0),
+        packagePromisesUsd: Number(user.package_promises_usd || 0),
+        referralBonusesUsd: Number(user.referral_bonuses_usd || 0),
+        demoInjectedUsd: Number(user.demo_injected_usd || 0),
         watchedAdIds: adRows.map((a) => a.ad_id as string),
         subscribedPackages: pkgRows.map((p) => ({
           packageId: p.package_id as string,
@@ -111,7 +149,7 @@ export async function GET(req: NextRequest) {
           txHash: p.tx_hash as string,
           subscribedAt: new Date(p.created_at as string).toISOString(),
         })),
-        referralCount: Number(user?.referral_count || 0),
+        referralCount: Number(user.referral_count || 0),
         logs: logRows.map((l) => ({
           id: l.id as string,
           timestamp: new Date(l.created_at as string).toISOString(),

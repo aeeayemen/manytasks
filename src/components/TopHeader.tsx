@@ -25,6 +25,8 @@ export function TopHeader({ activeTab, onOpenMobileMenu }: TopHeaderProps) {
     connectWallet,
     disconnectWallet,
     switchToSepolia,
+    authUser,
+    logoutAccount,
   } = useSimulation();
 
   return (
@@ -98,6 +100,23 @@ export function TopHeader({ activeTab, onOpenMobileMenu }: TopHeaderProps) {
             <i className="fa-solid fa-wallet text-[14px]" />
             <span>{isConnecting ? "جاري الربط..." : "ربط محفظة MetaMask"}</span>
           </button>
+        )}
+
+        {authUser && (
+          <div className="flex items-center gap-2 pr-2 border-r border-[#E2E8F0]">
+            <span className="hidden md:inline text-xs font-semibold text-[#0F172A]">
+              {authUser.fullName}
+            </span>
+            <button
+              type="button"
+              onClick={logoutAccount}
+              title="تسجيل الخروج"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] text-[#64748B] hover:text-[#DC2626] hover:bg-[#FEF2F2] text-xs font-medium transition-colors cursor-pointer"
+            >
+              <i className="fa-solid fa-arrow-right-from-bracket text-[12px]" />
+              <span className="hidden sm:inline">خروج</span>
+            </button>
+          </div>
         )}
       </div>
     </header>

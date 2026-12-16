@@ -1,9 +1,11 @@
 "use client";
 
 import { useSimulation } from "@/context/SimulationContext";
+import { AuthScreen } from "@/components/AuthScreen";
 
 export function PlatformShell({ children }: { children: React.ReactNode }) {
-  const { platformClosed } = useSimulation();
+  const { platformClosed, dbConnected, isAuthLoading, authUser } =
+    useSimulation();
 
   if (platformClosed) {
     return (
@@ -25,6 +27,21 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
     );
+  }
+
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
+        <div className="flex items-center gap-2.5 text-sm font-medium text-[#64748B]">
+          <i className="fa-solid fa-spinner animate-spin text-[#2563EB]" />
+          <span>جاري تحميل الحساب...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (dbConnected && !authUser) {
+    return <AuthScreen />;
   }
 
   return <>{children}</>;

@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useSimulation } from "@/context/SimulationContext";
-import { MOCK_ADS, formatUsd } from "@/lib/constants";
+import { formatUsd } from "@/lib/constants";
 
 export function AdTasks() {
   const {
     account,
+    authUser,
     simState,
+    dailyAds,
     completeAd,
     addToast,
     isAccountSuspended,
@@ -18,30 +20,33 @@ export function AdTasks() {
   useEffect(() => {
     if (!activeAdId) return;
 
+    const ad = dailyAds.find((a) => a.id === activeAdId);
+    if (!ad) return;
+
+    let remaining = ad.durationSec;
+
     const interval = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          const ad = MOCK_ADS.find((a) => a.id === activeAdId);
-          if (ad) {
-            completeAd(ad.id, ad.title);
-          }
-          setActiveAdId(null);
-          return 0;
-        }
-        return prev - 1;
-      });
+      remaining -= 1;
+
+      if (remaining <= 0) {
+        clearInterval(interval);
+        setSecondsLeft(0);
+        setActiveAdId(null);
+        completeAd(ad.id, ad.title);
+      } else {
+        setSecondsLeft(remaining);
+      }
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [activeAdId, completeAd]);
+  }, [activeAdId, dailyAds, completeAd]);
 
   const handleStartAd = (adId: string, durationSec: number) => {
-    if (!account) {
+    if (!account && !authUser) {
       addToast(
         "warning",
-        "يرجى ربط المحفظة أولاً",
-        "قم بربط محفظة MetaMask لتسجيل أرباح الإعلانات في محفظتك الفرعية."
+        "يرجى تسجيل الدخول أولاً",
+        "قم بتسجيل الدخول لتسجيل أرباح الإعلانات في محفظتك الفرعية."
       );
       return;
     }
@@ -54,8 +59,8 @@ export function AdTasks() {
       return;
     }
     if (simState.watchedAdIds.includes(adId) || activeAdId !== null) return;
-    setActiveAdId(adId);
     setSecondsLeft(durationSec);
+    setActiveAdId(adId);
   };
 
   return (
@@ -73,9 +78,9 @@ export function AdTasks() {
         <div className="text-xs text-[#475569] tabular-nums">
           المكتمل:{" "}
           <strong className="text-[#0F172A]">
-            {simState.watchedAdIds.length} / {MOCK_ADS.length}
+            {simState.watchedAdIds.length} / {dailyAds.length}
           </strong>{" "}
-          • الإجمالي:{" "}
+          - الإجمالي:{" "}
           <strong className="text-[#059669]">
             {formatUsd(simState.adRewardsUsd)}
           </strong>
@@ -84,7 +89,7 @@ export function AdTasks() {
 
       {/* Clean Stripe/Linear Task Rows */}
       <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] divide-y divide-[#E2E8F0] overflow-hidden">
-        {MOCK_ADS.map((ad) => {
+        {dailyAds.map((ad) => {
           const isWatched = simState.watchedAdIds.includes(ad.id);
           const isRunning = activeAdId === ad.id;
 
