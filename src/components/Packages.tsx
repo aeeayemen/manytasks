@@ -3,10 +3,10 @@
 import { useSimulation } from "@/context/SimulationContext";
 import { usePreferences } from "@/context/PreferencesContext";
 import {
-  PACKAGES,
   SEPOLIA_EXPLORER_URL,
   formatRemainingTime,
   formatUsd,
+  getPackages,
 } from "@/lib/constants";
 
 export function Packages() {
@@ -19,10 +19,11 @@ export function Packages() {
     isAccountSuspended,
     activeSubscription,
   } = useSimulation();
-  const { t, dir } = usePreferences();
+  const { t, lang, dir } = usePreferences();
+  const packagesList = getPackages(lang);
 
   const remainingTimeLabel = activeSubscription
-    ? formatRemainingTime(activeSubscription.expiresAt)
+    ? formatRemainingTime(activeSubscription.expiresAt, lang)
     : null;
 
   return (
@@ -66,7 +67,7 @@ export function Packages() {
 
       {/* 3 Clean Stripe/Vercel Pricing Columns */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-        {PACKAGES.map((pkg) => {
+        {packagesList.map((pkg) => {
           const isLoading = isSubscribingPackageId === pkg.id;
           const hasEnoughBalance =
             (simState.depositBalanceUsd ?? 0) >= pkg.priceUsd;
@@ -207,11 +208,21 @@ export function Packages() {
             <table className={`w-full ${dir === "rtl" ? "text-right" : "text-left"} text-xs border-collapse`}>
               <thead>
                 <tr className="border-b border-[#E2E8F0] text-[#64748B] bg-[#F8FAFC]">
-                  <th className="py-2.5 px-4 font-semibold">الباقة</th>
-                  <th className="py-2.5 px-4 font-semibold">المبلغ المدفوع</th>
-                  <th className="py-2.5 px-4 font-semibold">الوعد الأسبوعي</th>
-                  <th className="py-2.5 px-4 font-semibold">الانتهاء</th>
-                  <th className="py-2.5 px-4 font-semibold">التوثيق</th>
+                  <th className="py-2.5 px-4 font-semibold">
+                    {lang === "en" ? "Plan" : "الباقة"}
+                  </th>
+                  <th className="py-2.5 px-4 font-semibold">
+                    {lang === "en" ? "Amount Paid" : "المبلغ المدفوع"}
+                  </th>
+                  <th className="py-2.5 px-4 font-semibold">
+                    {lang === "en" ? "Weekly Return" : "الوعد الأسبوعي"}
+                  </th>
+                  <th className="py-2.5 px-4 font-semibold">
+                    {lang === "en" ? "Expires" : "الانتهاء"}
+                  </th>
+                  <th className="py-2.5 px-4 font-semibold">
+                    {lang === "en" ? "Proof" : "التوثيق"}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]">
@@ -228,7 +239,9 @@ export function Packages() {
                     </td>
                     <td className="py-3 px-4 text-[#475569] tabular-nums">
                       {sub.expiresAt
-                        ? formatRemainingTime(sub.expiresAt)
+                        ? formatRemainingTime(sub.expiresAt, lang)
+                        : lang === "en"
+                        ? "7 days"
                         : "7 أيام"}
                     </td>
                     <td className="py-3 px-4 font-mono">

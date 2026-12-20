@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useSimulation } from "@/context/SimulationContext";
 import { usePreferences } from "@/context/PreferencesContext";
-import { formatUsd } from "@/lib/constants";
-import { BrandCampaign, GLOBAL_BRAND_ADS } from "@/lib/brandAds";
+import { formatUsd, getMockAds } from "@/lib/constants";
+import { BrandCampaign, getGlobalBrandAds } from "@/lib/brandAds";
 import { AdPopupModal } from "@/components/AdPopupModal";
 
 export function AdTasks() {
@@ -19,7 +19,7 @@ export function AdTasks() {
     addToast,
     isAccountSuspended,
   } = useSimulation();
-  const { t } = usePreferences();
+  const { t, lang } = usePreferences();
   const [activeAdId, setActiveAdId] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [popupCampaign, setPopupCampaign] = useState<BrandCampaign | null>(
@@ -37,8 +37,8 @@ export function AdTasks() {
           const ad = adIndex >= 0 ? dailyAds[adIndex] : undefined;
           if (ad) {
             completeAd(ad.id, ad.title);
-            const brandAd =
-              GLOBAL_BRAND_ADS[adIndex % GLOBAL_BRAND_ADS.length];
+            const brandAds = getGlobalBrandAds(lang);
+            const brandAd = brandAds[adIndex % brandAds.length];
             setPopupCampaign(brandAd);
           }
           setActiveAdId(null);
@@ -49,7 +49,7 @@ export function AdTasks() {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [activeAdId, completeAd, dailyAds]);
+  }, [activeAdId, completeAd, dailyAds, lang]);
 
   const handleStartAd = (adId: string, durationSec: number) => {
     if (!account && !authUser) {
@@ -108,7 +108,23 @@ export function AdTasks() {
 
       {/* Rich Realistic Ad Task Cards */}
       <div className="grid grid-cols-1 gap-4">
-        {dailyAds.map((ad) => {
+        {dailyAds.map((rawAd, idx) => {
+          const enTemplates = getMockAds("en");
+          const localized =
+            lang === "en"
+              ? enTemplates.find((m) => m.id === rawAd.id) ||
+                enTemplates[idx % enTemplates.length]
+              : null;
+          const ad = localized
+            ? {
+                ...rawAd,
+                title: localized.title,
+                description: localized.description,
+                highlights: localized.highlights,
+                category: localized.category,
+                advertiser: localized.advertiser,
+              }
+            : rawAd;
           const isWatched = simState.watchedAdIds.includes(ad.id);
           const isRunning = activeAdId === ad.id;
 

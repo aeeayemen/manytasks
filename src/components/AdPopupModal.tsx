@@ -12,7 +12,7 @@ interface AdPopupModalProps {
 }
 
 export function AdPopupModal({ campaign, onClose }: AdPopupModalProps) {
-  const { t } = usePreferences();
+  const { t, lang } = usePreferences();
   const [countdown, setCountdown] = useState(3);
 
   useEffect(() => {
@@ -63,7 +63,13 @@ export function AdPopupModal({ campaign, onClose }: AdPopupModalProps) {
                 : "bg-[#FFFFFF] border border-[#E2E8F0] text-[#0F172A] hover:bg-[#F1F5F9] cursor-pointer"
             }`}
           >
-            {countdown > 0 ? `إغلاق (${countdown})` : "إغلاق الإعلان"}
+            {countdown > 0
+              ? lang === "en"
+                ? `Close (${countdown})`
+                : `إغلاق (${countdown})`
+              : lang === "en"
+              ? "Close Ad"
+              : "إغلاق الإعلان"}
           </button>
         </div>
 
@@ -84,8 +90,8 @@ export function AdPopupModal({ campaign, onClose }: AdPopupModalProps) {
               {campaign.tagline}
             </span>
             <span className="text-[11px] text-[#059669] font-semibold">
-              <i className="fa-solid fa-circle-check ml-1" />
-              تم احتساب مكافأة المهمة
+              <i className="fa-solid fa-circle-check me-1" />
+              {lang === "en" ? "Task reward credited" : "تم احتساب مكافأة المهمة"}
             </span>
           </div>
 
@@ -111,7 +117,7 @@ export function AdPopupModal({ campaign, onClose }: AdPopupModalProps) {
               onClick={onClose}
               className="py-2.5 px-4 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-[#475569] text-xs font-semibold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
-              متابعة
+              {lang === "en" ? "Continue" : "متابعة"}
             </button>
           </div>
         </div>

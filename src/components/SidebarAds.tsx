@@ -2,24 +2,24 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
-import { GLOBAL_BRAND_ADS } from "@/lib/brandAds";
+import { getGlobalBrandAds } from "@/lib/brandAds";
 import { GlobalBrandLogo } from "@/components/BrandAssets";
 import { usePreferences } from "@/context/PreferencesContext";
 
 export function SidebarAds() {
-  const { t } = usePreferences();
+  const { t, lang } = usePreferences();
   const [activeIndex, setActiveIndex] = useState(0);
+  const brandAds = getGlobalBrandAds(lang);
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % GLOBAL_BRAND_ADS.length);
+      setActiveIndex((prev) => (prev + 1) % brandAds.length);
     }, 6000);
     return () => clearInterval(timer);
-  }, []);
+  }, [brandAds.length]);
 
-  const currentAd = GLOBAL_BRAND_ADS[activeIndex];
-  const secondaryAd =
-    GLOBAL_BRAND_ADS[(activeIndex + 2) % GLOBAL_BRAND_ADS.length];
+  const currentAd = brandAds[activeIndex];
+  const secondaryAd = brandAds[(activeIndex + 2) % brandAds.length];
 
   return (
     <aside className="space-y-4">
@@ -70,7 +70,7 @@ export function SidebarAds() {
 
             {/* Carousel Dots */}
             <div className="flex items-center gap-1">
-              {GLOBAL_BRAND_ADS.map((ad, idx) => (
+              {brandAds.map((ad, idx) => (
                 <button
                   key={ad.id}
                   type="button"

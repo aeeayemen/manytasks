@@ -37,7 +37,7 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
     addToast,
   } = useSimulation();
 
-  const { t } = usePreferences();
+  const { t, lang } = usePreferences();
 
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [copiedAddr, setCopiedAddr] = useState(false);
@@ -304,10 +304,10 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
                     }`}
                   >
                     {latestUserWithdrawal.status === "approved"
-                      ? `موافق عليه (${latestUserWithdrawal.id})`
+                      ? `${lang === "en" ? "Approved" : "موافق عليه"} (${latestUserWithdrawal.id})`
                       : latestUserWithdrawal.status === "rejected"
-                      ? `مرفوض (${latestUserWithdrawal.id})`
-                      : `قيد المراجعة (${latestUserWithdrawal.id})`}
+                      ? `${lang === "en" ? "Rejected" : "مرفوض"} (${latestUserWithdrawal.id})`
+                      : `${lang === "en" ? "Pending Review" : "قيد المراجعة"} (${latestUserWithdrawal.id})`}
                   </span>
                   {latestUserWithdrawal.txHash && (
                     <a
@@ -346,7 +346,11 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
               }`}
             >
               <i className="fa-solid fa-triangle-exclamation text-[12px] shrink-0" />
-              <span>{networkMeta.depositBadge}</span>
+              <span>
+                {lang === "en"
+                  ? `Deposit via ${networkMeta.chainName} only`
+                  : networkMeta.depositBadge}
+              </span>
             </div>
 
             {/* QR Code */}
