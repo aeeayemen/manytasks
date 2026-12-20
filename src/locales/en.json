@@ -22,7 +22,7 @@
   },
   "awarenessBanner": "Awareness Mode Active: This UI simulates high-yield Ponzi/PTC platforms; internal balances are unbacked figures, and withdrawal triggers classic traps.",
   "auth": {
-    "subtitle": "Smart Yield & Digital Wallet Platform",
+    "subtitle": "Smart Yield & Tasks Platform",
     "registerTab": "Create Account",
     "loginTab": "Sign In",
     "fullName": "Full Name",
@@ -32,16 +32,16 @@
     "password": "Password",
     "refBanner": "Invited via referral code:",
     "processing": "Processing...",
-    "registerBtn": "Create Account & Sub-Wallet",
+    "registerBtn": "Create Account",
     "loginBtn": "Sign In",
     "goToLogin": "Switch to Sign In"
   },
   "wallet": {
-    "title": "Sub-Wallet & Internal Ledger",
+    "title": "Wallet & Balance",
     "resetBtn": "Reset Account",
     "withdrawableBalance": "Withdrawable Earnings",
     "withdrawableSub": "From ads & referrals • Min withdraw $1,000",
-    "depositBalance": "Sub-Wallet Deposit Balance",
+    "depositBalance": "Available Deposit Balance",
     "depositSub": "Used for package subscriptions",
     "adRewards": "Ad Rewards",
     "referralBonuses": "Referral Bonuses",
@@ -65,13 +65,13 @@
   },
   "packages": {
     "title": "Weekly & Monthly Subscription Tiers",
-    "subtitle": "Deducted directly from your Sub-Wallet deposit balance with instant activation and zero gas fees.",
+    "subtitle": "Deducted directly from your account deposit balance with instant activation and zero gas fees.",
     "activeLockTitle": "You currently have an active subscription:",
     "activeLockDesc": "You cannot subscribe to another tier until the current plan expires. Active weekly yield:",
     "remainingTime": "Time remaining:",
     "popular": "Most Popular",
     "currentTier": "Active Plan",
-    "deductSub": "Deducted from Sub-Wallet deposit",
+    "deductSub": "Deducted from deposit balance",
     "promisedReturn": "Promised Return",
     "week": "week",
     "clickMultiplier": "Click multiplier:",
@@ -147,7 +147,7 @@
     "steps": [
       {
         "target": "wallet",
-        "title": "Balance & Sub-Wallet",
+        "title": "Balance & Wallet",
         "description": "These figures are simulated (or on Testnet) and not real guaranteed earnings—platforms display inflated numbers to build false confidence."
       },
       {

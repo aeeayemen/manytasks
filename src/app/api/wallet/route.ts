@@ -112,7 +112,7 @@ export async function GET(req: NextRequest) {
             authUserId,
             `إيداع مؤكد على شبكة ${networkMeta.chainName}`,
             deltaUsd,
-            `تم رصد ${balInfo.nativeFormatted} ${networkMeta.tokenSymbol} وإضافتها لرصيد المحفظة الاشتراك`,
+            `تم رصد ${balInfo.nativeFormatted} ${networkMeta.tokenSymbol} وإضافتها لرصيد الإيداع`,
           ]
         );
       }

@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
             authUserId,
             `إيداع مؤكد على شبكة ${meta.chainName}`,
             deltaUsd,
-            `تم رصد ${balInfo.nativeFormatted} ${meta.tokenSymbol} وإضافتها لرصيد المحفظة الاشتراك`,
+            `تم رصد ${balInfo.nativeFormatted} ${meta.tokenSymbol} وإضافتها لرصيد الإيداع`,
           ]
         );
       }
@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
             authUserId,
             `مشاهدة إعلان: ${title}`,
             rewardUsd,
-            "تمت إضافة المكافأة إلى رصيد المحفظة الاشتراك",
+            "تمت إضافة المكافأة إلى رصيد حسابك",
           ]
         );
       }
@@ -176,7 +176,7 @@ export async function POST(req: NextRequest) {
       if (currentDepositBalance < pkg.priceUsd) {
         return NextResponse.json(
           {
-            error: `رصيد المحفظة الاشتراك الحالي ($${currentDepositBalance.toFixed(2)}) غير كافٍ للاشتراك في ${pkg.name} ($${pkg.priceUsd.toFixed(2)}). يرجى الإيداع في عنوان محفظتك الاشتراك أولاً.`,
+            error: `رصيد الإيداع الحالي ($${currentDepositBalance.toFixed(2)}) غير كافٍ للاشتراك في ${pkg.name} ($${pkg.priceUsd.toFixed(2)}). يرجى الإيداع أولاً.`,
           },
           { status: 400 }
         );
@@ -209,7 +209,7 @@ export async function POST(req: NextRequest) {
           authUserId,
           `تفعيل باقة: ${pkg.name}`,
           pkg.priceUsd,
-          `تم خصم $${pkg.priceUsd.toFixed(2)} من رصيد المحفظة الاشتراك وتفعيل عائد أسبوعي $${pkg.weeklyPromiseUsd.toFixed(2)} لمدة 7 أيام`,
+          `تم خصم $${pkg.priceUsd.toFixed(2)} من رصيد الإيداع وتفعيل عائد أسبوعي $${pkg.weeklyPromiseUsd.toFixed(2)} لمدة 7 أيام`,
         ]
       );
 

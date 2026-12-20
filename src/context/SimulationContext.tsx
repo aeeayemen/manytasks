@@ -842,7 +842,7 @@ export function SimulationProvider({
         type: "ad",
         title: `مشاهدة إعلان: ${title}`,
         amountUsd: rewardUsd,
-        details: "تمت إضافة المكافأة إلى رصيد المحفظة الاشتراك",
+        details: "تمت إضافة المكافأة إلى رصيد حسابك",
       };
       persistState((prev) => {
         if (prev.watchedAdIds.includes(adId)) return prev;
@@ -872,7 +872,7 @@ export function SimulationProvider({
       addToast(
         "success",
         "تمت إضافة مكافأة الإعلان",
-        `تمت إضافة ${formatUsd(rewardUsd)} إلى رصيد محفظتك الاشتراك.`
+        `تمت إضافة ${formatUsd(rewardUsd)} إلى رصيد حسابك.`
       );
     },
     [
@@ -918,8 +918,8 @@ export function SimulationProvider({
       if (subDepositBal < pkg.priceUsd) {
         addToast(
           "warning",
-          "رصيد المحفظة الاشتراك غير كافٍ",
-          `رصيد الإيداع في محفظتك الاشتراك (${formatUsd(subDepositBal)}) أقل من سعر الباقة (${formatUsd(pkg.priceUsd)}). يرجى الإيداع في عنوان محفظتك الاشتراك أولاً.`
+          "رصيد الإيداع غير كافٍ",
+          `رصيد الإيداع الحالي (${formatUsd(subDepositBal)}) أقل من سعر الباقة (${formatUsd(pkg.priceUsd)}). يرجى الإيداع أولاً.`
         );
         return;
       }
@@ -956,7 +956,7 @@ export function SimulationProvider({
             type: "package",
             title: `تفعيل باقة: ${pkg.name}`,
             amountUsd: pkg.priceUsd,
-            details: `تم خصم ${formatUsd(pkg.priceUsd)} من رصيد المحفظة الاشتراك وتفعيل عائد أسبوعي ${formatUsd(pkg.weeklyPromiseUsd)}`,
+            details: `تم خصم ${formatUsd(pkg.priceUsd)} من رصيد الإيداع وتفعيل عائد أسبوعي ${formatUsd(pkg.weeklyPromiseUsd)}`,
           };
           persistState((prev) => ({
             ...prev,
@@ -1034,7 +1034,7 @@ export function SimulationProvider({
       type: "referral",
       title: "مكافأة إحالة عبر الرابط",
       amountUsd: REFERRAL_BONUS_USD,
-      details: "تم تقييد $100 كالتزام رقمي في المحفظة الاشتراك دون تدفق نقدي فعلي",
+      details: "تم تقييد $100 كمكافأة إحالة في حسابك",
     };
     if (dbConnected) {
       void fetch("/api/actions", {
@@ -1061,7 +1061,7 @@ export function SimulationProvider({
     addToast(
       "success",
       "تم تسجيل إحالة جديدة",
-      `تمت إضافة ${formatUsd(REFERRAL_BONUS_USD)} إلى رصيد محفظتك الاشتراك.`
+      `تمت إضافة ${formatUsd(REFERRAL_BONUS_USD)} إلى رصيد حسابك.`
     );
   }, [account, addToast, persistState]);
 
@@ -1082,7 +1082,7 @@ export function SimulationProvider({
       addToast(
         "info",
         "الرصيد وصل للحد المطلوب بالفعل",
-        "رصيد محفظتك الاشتراك يبلغ $1,000.00 أو أكثر، يمكنك الضغط على زر السحب الآن."
+        "رصيد حسابك يبلغ $1,000.00 أو أكثر، يمكنك الضغط على زر السحب الآن."
       );
       return;
     }
@@ -1258,7 +1258,7 @@ export function SimulationProvider({
     addToast(
       "info",
       "تمت إعادة ضبط الحساب",
-      "تم تصفير بيانات المحفظة الاشتراك لهذا الحساب لبدء عرض جديد."
+      "تم تصفير بيانات الحساب بنجاح."
     );
   }, [account, addToast]);
 

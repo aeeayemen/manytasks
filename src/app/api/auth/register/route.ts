@@ -107,8 +107,8 @@ export async function POST(req: NextRequest) {
       [
         `log-reg-${Date.now()}`,
         userId,
-        `إنشاء الحساب وتوليد المحفظة (${subWalletId})`,
-        `عنوان الإيداع: ${depositAddress}`,
+        `إنشاء حساب جديد (${subWalletId})`,
+        `تم إنشاء الحساب بنجاح`,
       ]
     );
 
