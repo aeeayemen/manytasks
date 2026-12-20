@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { useSimulation } from "@/context/SimulationContext";
+import { usePreferences } from "@/context/PreferencesContext";
 import { REFERRAL_BONUS_USD, formatUsd } from "@/lib/constants";
 
 export function ReferralBox() {
   const { account, authUser, simState, addToast } = useSimulation();
+  const { t } = usePreferences();
   const [copied, setCopied] = useState(false);
 
   const refIdentifier = authUser?.subWalletId || account;
@@ -17,7 +19,7 @@ export function ReferralBox() {
     try {
       await navigator.clipboard.writeText(referralLink);
       setCopied(true);
-      addToast("info", "تم النسخ", "تم نسخ رابط الإحالة الخاص بمحفظتك.");
+      addToast("info", t.referrals.copiedLink, t.referrals.copyLink);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       addToast("warning", "تعذر النسخ", "يمكنك تحديد الرابط ونسخه يدوياً.");
@@ -25,12 +27,11 @@ export function ReferralBox() {
   };
 
   return (
-    <section className="space-y-4">
+    <section data-tour="referrals" className="space-y-4">
       <div>
-        <h2 className="text-lg font-bold text-[#0F172A]">نظام الإحالات</h2>
+        <h2 className="text-lg font-bold text-[#0F172A]">{t.referrals.title}</h2>
         <p className="text-xs text-[#64748B] mt-0.5">
-          شارك رابط الدعوة الخاص بك واحصل على {formatUsd(REFERRAL_BONUS_USD)}{" "}
-          تلقائياً في محفظتك عند تسجيل صديق واشتراكه في إحدى الباقات.
+          {t.referrals.subtitle}
         </p>
       </div>
 
@@ -38,19 +39,19 @@ export function ReferralBox() {
         {/* Horizontal Stats Strip (hairline dividers only) */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-5 border-b border-[#E2E8F0]">
           <div>
-            <p className="text-xs text-[#64748B]">مكافأة الإحالة الواحدة</p>
+            <p className="text-xs text-[#64748B]">{t.referrals.perReferral}</p>
             <p className="text-xl font-bold text-[#0F172A] mt-1 tabular-nums">
               {formatUsd(REFERRAL_BONUS_USD)}
             </p>
           </div>
-          <div className="sm:border-r sm:border-[#E2E8F0] sm:pr-5">
-            <p className="text-xs text-[#64748B]">عدد الإحالات المسجلة</p>
+          <div className="sm:border-s sm:border-[#E2E8F0] sm:ps-5">
+            <p className="text-xs text-[#64748B]">{t.referrals.count}</p>
             <p className="text-xl font-bold text-[#2563EB] mt-1 tabular-nums">
               {simState.referralCount}
             </p>
           </div>
-          <div className="sm:border-r sm:border-[#E2E8F0] sm:pr-5">
-            <p className="text-xs text-[#64748B]">إجمالي أرباح الإحالات</p>
+          <div className="sm:border-s sm:border-[#E2E8F0] sm:ps-5">
+            <p className="text-xs text-[#64748B]">{t.referrals.totalEarned}</p>
             <p className="text-xl font-bold text-[#059669] mt-1 tabular-nums">
               {formatUsd(simState.referralBonusesUsd)}
             </p>
@@ -72,7 +73,7 @@ export function ReferralBox() {
             onClick={handleCopy}
             className="px-3.5 py-1.5 rounded-md bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
           >
-            {copied ? "تم النسخ" : "نسخ الرابط"}
+            {copied ? t.referrals.copiedLink : t.referrals.copyLink}
           </button>
         </div>
       </div>

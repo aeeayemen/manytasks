@@ -2,9 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useSimulation } from "@/context/SimulationContext";
+import { usePreferences } from "@/context/PreferencesContext";
+import { MetaMaskSponsorBadge, NovaPayLogo } from "@/components/BrandAssets";
 
 export function AuthScreen() {
   const { syncFromServer, addToast } = useSimulation();
+  const { t, toggleLang, theme, toggleTheme } = usePreferences();
   const [mode, setMode] = useState<"login" | "register">("register");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -12,6 +15,7 @@ export function AuthScreen() {
   const [password, setPassword] = useState("");
   const [refCode, setRefCode] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -26,6 +30,7 @@ export function AuthScreen() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMessage(null);
     setIsSubmitting(true);
 
     try {
@@ -49,27 +54,23 @@ export function AuthScreen() {
       };
 
       if (!res.ok || !data.ok) {
-        addToast(
-          "error",
-          mode === "register" ? "تعذر إنشاء الحساب" : "تعذر تسجيل الدخول",
-          data.error || "يرجى التحقق من البيانات المدخلة."
-        );
+        const msg = data.error || "Please check your details.";
+        setErrorMessage(msg);
+        addToast("error", t.brand.name, msg);
         return;
       }
 
       addToast(
         "success",
-        mode === "register"
-          ? `مرحباً بك يا ${data.user?.fullName}!`
-          : "تم تسجيل الدخول بنجاح",
-        mode === "register"
-          ? `تم إنشاء محفظتك الفرعية (${data.user?.subWalletId}) بنجاح.`
-          : "تم تحميل بيانات حسابك ومحفظتك الفرعية."
+        data.user?.fullName || t.brand.name,
+        data.user?.subWalletId || ""
       );
 
       await syncFromServer();
     } catch {
-      addToast("error", "خطأ في الاتصال", "تعذر الاتصال بالخادم.");
+      const msg = "Connection error. Please try again.";
+      setErrorMessage(msg);
+      addToast("error", t.brand.name, msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -80,20 +81,42 @@ export function AuthScreen() {
       <div className="w-full max-w-md bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_4px_16px_rgba(15,23,42,0.05)] overflow-hidden">
         {/* Brand Header */}
         <div className="px-7 pt-7 pb-5 border-b border-[#E2E8F0]">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#0F172A] flex items-center justify-center text-white text-base font-bold">
-              N
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold text-[#0F172A]">نوفا باي</h1>
-                <span className="text-[11px] font-mono font-semibold text-[#64748B]">
-                  NovaPay
-                </span>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <NovaPayLogo size={40} />
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-lg font-bold text-[#0F172A]">
+                    {t.brand.name}
+                  </h1>
+                  <span className="text-[11px] font-mono font-semibold text-[#64748B]">
+                    {t.brand.english}
+                  </span>
+                </div>
+                <p className="text-xs text-[#64748B]">{t.auth.subtitle}</p>
               </div>
-              <p className="text-xs text-[#64748B]">
-                منصة العوائد الذكية 
-              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="p-1.5 rounded-lg border border-[#E2E8F0] text-[#475569] hover:text-[#0F172A] text-xs cursor-pointer"
+                title={t.header.toggleTheme}
+              >
+                <i
+                  className={`fa-solid ${
+                    theme === "dark" ? "fa-sun text-amber-400" : "fa-moon"
+                  }`}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={toggleLang}
+                className="px-2 py-1 rounded-lg border border-[#E2E8F0] text-[#0F172A] text-[11px] font-bold cursor-pointer"
+              >
+                {t.header.toggleLang}
+              </button>
             </div>
           </div>
 
@@ -101,50 +124,81 @@ export function AuthScreen() {
           <div className="grid grid-cols-2 gap-1 bg-[#F1F5F9] p-1 rounded-lg mt-5">
             <button
               type="button"
-              onClick={() => setMode("register")}
+              onClick={() => {
+                setMode("register");
+                setErrorMessage(null);
+              }}
               className={`py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 mode === "register"
                   ? "bg-[#FFFFFF] text-[#0F172A] shadow-sm"
                   : "text-[#64748B] hover:text-[#0F172A]"
               }`}
             >
-              إنشاء حساب جديد
+              {t.auth.registerTab}
             </button>
             <button
               type="button"
-              onClick={() => setMode("login")}
+              onClick={() => {
+                setMode("login");
+                setErrorMessage(null);
+              }}
               className={`py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 mode === "login"
                   ? "bg-[#FFFFFF] text-[#0F172A] shadow-sm"
                   : "text-[#64748B] hover:text-[#0F172A]"
               }`}
             >
-              تسجيل الدخول
+              {t.auth.loginTab}
             </button>
           </div>
         </div>
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-7 space-y-4">
+          {errorMessage && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3 flex items-start gap-2.5 text-xs text-[#991B1B]"
+            >
+              <i className="fa-solid fa-circle-exclamation text-[#DC2626] text-sm mt-0.5 shrink-0" />
+              <div className="flex-1 space-y-1">
+                <p className="font-semibold leading-relaxed">{errorMessage}</p>
+                {mode === "register" &&
+                  errorMessage.includes("مسجل مسبقاً") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode("login");
+                        setErrorMessage(null);
+                      }}
+                      className="text-[#2563EB] hover:underline font-bold cursor-pointer"
+                    >
+                      {t.auth.goToLogin}
+                    </button>
+                  )}
+              </div>
+            </div>
+          )}
+
           {mode === "register" && (
             <>
               <div>
                 <label className="block text-xs font-semibold text-[#475569] mb-1.5">
-                  الاسم الكامل
+                  {t.auth.fullName}
                 </label>
                 <input
                   type="text"
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="مثال: أحمد محمد"
+                  placeholder={t.auth.fullNamePlaceholder}
                   className="w-full rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[#475569] mb-1.5">
-                  رقم الجوال (اختياري)
+                  {t.auth.phone}
                 </label>
                 <input
                   type="tel"
@@ -160,7 +214,7 @@ export function AuthScreen() {
 
           <div>
             <label className="block text-xs font-semibold text-[#475569] mb-1.5">
-              البريد الإلكتروني
+              {t.auth.email}
             </label>
             <input
               type="email"
@@ -175,7 +229,7 @@ export function AuthScreen() {
 
           <div>
             <label className="block text-xs font-semibold text-[#475569] mb-1.5">
-              كلمة المرور
+              {t.auth.password}
             </label>
             <input
               type="password"
@@ -191,7 +245,7 @@ export function AuthScreen() {
 
           {mode === "register" && refCode && (
             <div className="rounded-lg bg-[#EFF6FF] border border-[#BFDBFE] px-3 py-2 text-xs text-[#2563EB] flex items-center justify-between">
-              <span>مسجل عبر رمز دعوة:</span>
+              <span>{t.auth.refBanner}</span>
               <code className="font-mono font-semibold">{refCode}</code>
             </div>
           )}
@@ -199,14 +253,23 @@ export function AuthScreen() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white font-semibold text-sm transition-colors cursor-pointer disabled:opacity-60"
+            className="w-full py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white font-semibold text-sm transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
           >
-            {isSubmitting
-              ? "جاري المعالجة..."
-              : mode === "register"
-              ? "توليد المحفظة الفرعية"
-              : "تسجيل الدخول"}
+            {isSubmitting && (
+              <i className="fa-solid fa-spinner animate-spin text-xs" />
+            )}
+            <span>
+              {isSubmitting
+                ? t.auth.processing
+                : mode === "register"
+                ? t.auth.registerBtn
+                : t.auth.loginBtn}
+            </span>
           </button>
+
+          <div className="pt-3 border-t border-[#E2E8F0] flex justify-center">
+            <MetaMaskSponsorBadge compact />
+          </div>
         </form>
       </div>
     </div>

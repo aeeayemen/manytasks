@@ -1,7 +1,9 @@
 "use client";
 
 import { useSimulation } from "@/context/SimulationContext";
+import { usePreferences } from "@/context/PreferencesContext";
 import { formatUsd } from "@/lib/constants";
+import { MetaMaskSponsorBadge, NovaPayLogo } from "@/components/BrandAssets";
 
 export type DashboardTab = "overview" | "ads" | "packages" | "referrals";
 
@@ -19,6 +21,7 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const { ethUsdRate, simState, dailyAds } = useSimulation();
+  const { t, dir } = usePreferences();
 
   const remainingAds = Math.max(
     0,
@@ -30,49 +33,55 @@ export function Sidebar({
     label: string;
     icon: string;
     badge?: number;
+    tourAttr?: string;
   }[] = [
     {
       id: "overview",
-      label: "نظرة عامة والمحفظة",
+      label: t.nav.overview,
       icon: "fa-solid fa-house",
     },
     {
       id: "ads",
-      label: "مهام الإعلانات اليومية",
+      label: t.nav.ads,
       icon: "fa-solid fa-rectangle-ad",
       badge: remainingAds > 0 ? remainingAds : undefined,
+      tourAttr: "packages-tasks",
     },
     {
       id: "packages",
-      label: "باقات الاشتراك",
+      label: t.nav.packages,
       icon: "fa-solid fa-layer-group",
     },
     {
       id: "referrals",
-      label: "نظام الإحالات",
+      label: t.nav.referrals,
       icon: "fa-solid fa-users",
     },
   ];
 
+  const borderSide =
+    dir === "rtl" ? "border-l border-[#E2E8F0]" : "border-r border-[#E2E8F0]";
+  const fixedSide = dir === "rtl" ? "right-0" : "left-0";
+
   const sidebarContent = (
-    <aside className="w-[240px] h-full bg-[#FFFFFF] border-l border-[#E2E8F0] flex flex-col justify-between select-none">
+    <aside
+      className={`w-[240px] h-full bg-[#FFFFFF] ${borderSide} flex flex-col justify-between select-none`}
+    >
       <div>
         {/* Minimalist Brand Mark */}
         <div className="h-16 px-5 border-b border-[#E2E8F0] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#0F172A] flex items-center justify-center text-white text-sm font-bold">
-              N
-            </div>
+            <NovaPayLogo size={34} />
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="text-sm font-bold text-[#0F172A]">
-                  نوفا باي
+                  {t.brand.name}
                 </span>
                 <span className="text-[10px] font-mono font-semibold text-[#64748B]">
-                  NovaPay
+                  {t.brand.english}
                 </span>
               </div>
-              <p className="text-[10px] text-[#64748B]">منصة العوائد الذكية</p>
+              <p className="text-[10px] text-[#64748B]">{t.brand.tagline}</p>
             </div>
           </div>
 
@@ -80,7 +89,7 @@ export function Sidebar({
             type="button"
             onClick={onCloseMobile}
             className="lg:hidden text-[#64748B] hover:text-[#0F172A] p-1"
-            aria-label="إغلاق القائمة"
+            aria-label="Close menu"
           >
             <i className="fa-solid fa-xmark text-base" />
           </button>
@@ -94,6 +103,7 @@ export function Sidebar({
               <button
                 key={item.id}
                 type="button"
+                data-tour={item.tourAttr}
                 onClick={() => {
                   onSelectTab(item.id);
                   onCloseMobile();
@@ -130,19 +140,24 @@ export function Sidebar({
         </nav>
       </div>
 
-      {/* Bottom Live Market Rate Indicator */}
-      <div className="p-4 border-t border-[#E2E8F0]">
-        <p className="text-[11px] font-medium text-[#64748B] mb-1.5">
-          سعر الصرف المباشر (ETH/USD)
-        </p>
-        <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#059669] shrink-0" />
-            <span className="text-xs font-semibold text-[#0F172A] tabular-nums">
-              1 ETH = {formatUsd(ethUsdRate)}
-            </span>
+      {/* Bottom Live Market Rate & Official Sponsor */}
+      <div className="p-4 border-t border-[#E2E8F0] space-y-2.5">
+        <div>
+          <p className="text-[11px] font-medium text-[#64748B] mb-1.5">
+            {t.nav.exchangeRate}
+          </p>
+          <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-[#059669] shrink-0" />
+              <span className="text-xs font-semibold text-[#0F172A] tabular-nums">
+                1 ETH = {formatUsd(ethUsdRate)}
+              </span>
+            </div>
+            <i className="fa-brands fa-ethereum text-[#64748B] text-[13px]" />
           </div>
-          <i className="fa-brands fa-ethereum text-[#64748B] text-[13px]" />
+        </div>
+        <div className="flex justify-center">
+          <MetaMaskSponsorBadge compact />
         </div>
       </div>
     </aside>
@@ -150,7 +165,7 @@ export function Sidebar({
 
   return (
     <>
-      <div className="hidden lg:block fixed top-0 right-0 bottom-0 z-30">
+      <div className={`hidden lg:block fixed top-0 ${fixedSide} bottom-0 z-30`}>
         {sidebarContent}
       </div>
 

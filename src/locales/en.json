@@ -1,0 +1,170 @@
+{
+  "brand": {
+    "name": "NovaPay",
+    "english": "NovaPay",
+    "tagline": "Smart Yield Platform"
+  },
+  "nav": {
+    "overview": "Overview & Wallet",
+    "ads": "Daily Ad Tasks",
+    "packages": "Subscription Tiers",
+    "referrals": "Referral Program",
+    "exchangeRate": "Live Rate (ETH/USD)",
+    "officialSponsor": "Official Sponsor:"
+  },
+  "header": {
+    "logout": "Sign out",
+    "tour": "Guided Tour",
+    "awareness": "Awareness Mode",
+    "awarenessOn": "Awareness: ON",
+    "toggleTheme": "Toggle Theme",
+    "toggleLang": "AR"
+  },
+  "awarenessBanner": "Awareness Mode Active: This UI simulates high-yield Ponzi/PTC platforms; internal balances are unbacked figures, and withdrawal triggers classic traps.",
+  "auth": {
+    "subtitle": "Smart Yield & Digital Wallet Platform",
+    "registerTab": "Create Account",
+    "loginTab": "Sign In",
+    "fullName": "Full Name",
+    "fullNamePlaceholder": "e.g. Alex Morgan",
+    "phone": "Phone Number (Optional)",
+    "email": "Email Address",
+    "password": "Password",
+    "refBanner": "Invited via referral code:",
+    "processing": "Processing...",
+    "registerBtn": "Create Account & Sub-Wallet",
+    "loginBtn": "Sign In",
+    "goToLogin": "Switch to Sign In"
+  },
+  "wallet": {
+    "title": "Sub-Wallet & Internal Ledger",
+    "resetBtn": "Reset Account",
+    "withdrawableBalance": "Withdrawable Earnings",
+    "withdrawableSub": "From ads & referrals • Min withdraw $1,000",
+    "depositBalance": "Sub-Wallet Deposit Balance",
+    "depositSub": "Used for package subscriptions",
+    "adRewards": "Ad Rewards",
+    "referralBonuses": "Referral Bonuses",
+    "packagePromises": "Package Promises",
+    "perWeek": "/ week",
+    "withdrawProgress": "Withdrawal Threshold Progress ($1,000.00)",
+    "dailyGoal": "Daily Ad Goal",
+    "withdrawBtn": "Withdraw",
+    "processingWithdraw": "Processing...",
+    "subscribeBtn": "Subscribe",
+    "standardMember": "Standard Tier",
+    "subscribingBtn": "Subscribe from Deposit",
+    "depositTitle": "Your Dedicated Deposit Address",
+    "refreshDeposit": "Check / Refresh Deposit",
+    "checkingDeposit": "Scanning network...",
+    "copy": "Copy",
+    "copied": "Copied",
+    "viewExplorer": "View address on",
+    "suspendedTitle": "Account Suspended by Administrator:",
+    "suspendedDesc": "Tasks, subscriptions, and withdrawals are temporarily paused."
+  },
+  "packages": {
+    "title": "Weekly & Monthly Subscription Tiers",
+    "subtitle": "Deducted directly from your Sub-Wallet deposit balance with instant activation and zero gas fees.",
+    "activeLockTitle": "You currently have an active subscription:",
+    "activeLockDesc": "You cannot subscribe to another tier until the current plan expires. Active weekly yield:",
+    "remainingTime": "Time remaining:",
+    "popular": "Most Popular",
+    "currentTier": "Active Plan",
+    "deductSub": "Deducted from Sub-Wallet deposit",
+    "promisedReturn": "Promised Return",
+    "week": "week",
+    "clickMultiplier": "Click multiplier:",
+    "refBonus": "Referral bonus:",
+    "subscribeNow": "Subscribe Now",
+    "lockedUntilEnd": "Locked until current plan ends",
+    "insufficientSub": "Insufficient deposit balance",
+    "activating": "Activating plan...",
+    "historyTitle": "Active & Past Subscriptions"
+  },
+  "ads": {
+    "title": "Daily Ad Tasks",
+    "subtitleDefault": "View each sponsored campaign for 5 seconds to credit the reward directly to your balance.",
+    "completed": "Completed:",
+    "total": "Total:",
+    "durationLabel": "Required watch time:",
+    "seconds": "seconds",
+    "watchedDone": "Completed & Credited",
+    "verifying": "Verifying",
+    "watchBtn": "Watch Ad",
+    "sponsored": "Sponsored"
+  },
+  "referrals": {
+    "title": "Referral Program",
+    "subtitle": "Share your invite link and earn $100.00 automatically when a friend registers and activates a paid package.",
+    "perReferral": "Reward per Referral",
+    "count": "Registered Referrals",
+    "totalEarned": "Total Referral Earnings",
+    "copyLink": "Copy Link",
+    "copiedLink": "Copied"
+  },
+  "history": {
+    "title": "Transaction & Activity Ledger",
+    "countLabel": "entries",
+    "empty": "No activity recorded yet. Complete tasks or subscribe to a tier.",
+    "colType": "Type",
+    "colDetails": "Details",
+    "colAmount": "Amount",
+    "colStatus": "Status",
+    "colProof": "Verification",
+    "local": "Local"
+  },
+  "trapModal": {
+    "tabUnfreeze": "1. Unfreeze Fee",
+    "tabUpgrade": "2. VIP Upgrade",
+    "tabReferral": "3. Forced Referrals",
+    "unfreezeBadge": "Security Alert • SEC-HOLD",
+    "unfreezeTitle": "Security Alert: Account Temporarily Frozen for Review",
+    "unfreezeBody": "Your withdrawal of {{balance}} has been temporarily placed on hold due to unusual activity or to verify wallet ownership. To unfreeze and release your funds immediately, please deposit a refundable 10% verification fee ({{fee}}) or $50 to the Master Vault.",
+    "unfreezeCta": "Deposit Unfreezing Fee (Simulation)",
+    "upgradeBadge": "Withdrawal Limit • TIER-LIMIT",
+    "upgradeTitle": "Exceeded Maximum Withdrawal Limit for Current Tier",
+    "upgradeBody": "Your current tier does not allow withdrawals exceeding $100. To unlock the full withdrawal limit and withdraw your balance of {{balance}} in one transfer, please upgrade to VIP.",
+    "upgradeCta": "Upgrade Tier Now (Simulation)",
+    "referralBadge": "Network Requirement • REF-GATE",
+    "referralTitle": "Additional Requirement to Release Payout",
+    "referralBody": "To ensure platform sustainability and prevent fake accounts, you must invite 3 active friends (who subscribe to a paid package) via your referral link before your payout can be released.",
+    "referralCta": "Copy Referral Link",
+    "pendingAmount": "Pending Withdrawal Amount:",
+    "whyBtn": "Why did this appear?",
+    "revealHeader": "Awareness Reveal",
+    "revealTitle": "You Just Hit the Classic Withdrawal Trap!",
+    "revealBody": "\"This is the most common trap victims fall into: the platform does not pay from real profits—it demands extra money (fees/upgrades) or new victims (referrals) to cover its financial deficit. Even if you pay, new hurdles will keep appearing and no real withdrawal will ever occur.\"",
+    "backToScenarios": "Back to 3 Trap Scenarios",
+    "closeReveal": "Got it, Close"
+  },
+  "tour": {
+    "stepOf": "Step {{current}} of {{total}}",
+    "next": "Next",
+    "prev": "Previous",
+    "skip": "Skip",
+    "finish": "Finish Tour",
+    "steps": [
+      {
+        "target": "wallet",
+        "title": "Balance & Sub-Wallet",
+        "description": "These figures are simulated (or on Testnet) and not real guaranteed earnings—platforms display inflated numbers to build false confidence."
+      },
+      {
+        "target": "packages-tasks",
+        "title": "Packages & Daily Ad Tasks",
+        "description": "Fraudulent PTC platforms advertise simple ad-watching tasks with unrealistic weekly returns ($150–$900) to lure users into buying packages."
+      },
+      {
+        "target": "referrals",
+        "title": "Referral Program",
+        "description": "The platform relies entirely on recruiting new victims to fund early payouts—a classic Ponzi scheme structure."
+      },
+      {
+        "target": "withdraw",
+        "title": "Withdraw Button",
+        "description": "This is where the real trap begins: requesting a withdrawal triggers fake security holds, unfreezing fees, VIP upgrade demands, or forced referrals."
+      }
+    ]
+  }
+}

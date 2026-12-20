@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { ResultSetHeader, RowDataPacket } from "mysql2";
 import { ensureSchema, getPool, isMysqlConfigured } from "@/lib/db";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
+import {
+  AD_REWARD_USD,
+  PACKAGES,
+  computeDynamicAdReward,
+  formatRemainingTime,
+} from "@/lib/constants";
+import { getAddressOnchainBalance, getNetworkMeta } from "@/lib/blockchain";
+import { NetworkMode } from "@/types/simulation";
 
 export async function POST(req: NextRequest) {
   if (!isMysqlConfigured()) {
@@ -40,10 +48,77 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (action === "check_deposit") {
+      const [settingsRows] = await pool.query<RowDataPacket[]>(
+        "SELECT network_mode FROM admin_settings WHERE id = 1"
+      );
+      const mode: NetworkMode =
+        settingsRows[0]?.network_mode === "mainnet" ? "mainnet" : "testnet";
+      const meta = getNetworkMeta(mode);
+      const ethUsdRate = Number(body.ethRate || 2500);
+
+      const depositAddress = user.wallet_address as string;
+      const balInfo = await getAddressOnchainBalance(
+        depositAddress,
+        mode,
+        ethUsdRate
+      );
+      const alreadyCredited = Number(user.credited_onchain_usd || 0);
+      const deltaUsd = Number((balInfo.usdValue - alreadyCredited).toFixed(2));
+
+      if (deltaUsd >= 0.1) {
+        await pool.query(
+          "UPDATE auth_users SET deposit_balance_usd = deposit_balance_usd + ?, credited_onchain_usd = ? WHERE id = ?",
+          [deltaUsd, balInfo.usdValue, authUserId]
+        );
+        await pool.query(
+          "INSERT INTO activity_logs (id, wallet_address, type, title, amount_usd, details) VALUES (?, ?, 'package', ?, ?, ?)",
+          [
+            `log-dep-${Date.now()}`,
+            authUserId,
+            `إيداع مؤكد على شبكة ${meta.chainName}`,
+            deltaUsd,
+            `تم رصد ${balInfo.nativeFormatted} ${meta.tokenSymbol} وإضافتها لرصيد المحفظة الاشتراك`,
+          ]
+        );
+      }
+
+      return NextResponse.json({
+        ok: true,
+        creditedDeltaUsd: deltaUsd > 0 ? deltaUsd : 0,
+        onchainFormatted: balInfo.nativeFormatted,
+        tokenSymbol: meta.tokenSymbol,
+      });
+    }
+
     if (action === "complete_ad") {
       const adId = body.adId as string;
       const title = body.title as string;
-      const rewardUsd = Number(body.rewardUsd || 0.1);
+
+      const [activeSubs] = await pool.query<RowDataPacket[]>(
+        "SELECT weekly_promise_usd FROM subscribed_packages WHERE wallet_address = ? AND expires_at > NOW() ORDER BY expires_at DESC LIMIT 1",
+        [authUserId]
+      );
+      const activeWeeklyPromise = activeSubs[0]
+        ? Number(activeSubs[0].weekly_promise_usd)
+        : 0;
+
+      const [todayAdsRows] = await pool.query<RowDataPacket[]>(
+        "SELECT id, reward_usd FROM scheduled_ads WHERE scheduled_date = CURDATE() AND is_active = 1 ORDER BY id ASC"
+      );
+      const adIndex = todayAdsRows.findIndex((r) => r.id === adId);
+      const totalToday = todayAdsRows.length > 0 ? todayAdsRows.length : 6;
+      const baseAdReward =
+        adIndex >= 0 ? Number(todayAdsRows[adIndex].reward_usd) : AD_REWARD_USD;
+
+      const rewardUsd =
+        activeWeeklyPromise > 0
+          ? computeDynamicAdReward(
+              adIndex >= 0 ? adIndex : 0,
+              totalToday,
+              activeWeeklyPromise
+            )
+          : baseAdReward;
 
       const [insertRes] = await pool.query<ResultSetHeader>(
         "INSERT IGNORE INTO watched_ads (wallet_address, ad_id, reward_usd, watch_date) VALUES (?, ?, ?, CURDATE())",
@@ -62,50 +137,83 @@ export async function POST(req: NextRequest) {
             authUserId,
             `مشاهدة إعلان: ${title}`,
             rewardUsd,
-            "تمت إضافة المكافأة إلى رصيد المحفظة الفرعية",
+            "تمت إضافة المكافأة إلى رصيد المحفظة الاشتراك",
           ]
         );
       }
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, rewardUsd });
     }
 
     if (action === "subscribe_package") {
+      // 1. Lock overlapping subscriptions
+      const [activeSubs] = await pool.query<RowDataPacket[]>(
+        "SELECT package_name, expires_at FROM subscribed_packages WHERE wallet_address = ? AND expires_at > NOW() ORDER BY expires_at DESC LIMIT 1",
+        [authUserId]
+      );
+      if (activeSubs.length > 0) {
+        const remaining = formatRemainingTime(
+          new Date(activeSubs[0].expires_at as string).toISOString()
+        );
+        return NextResponse.json(
+          {
+            error: `لديك اشتراك فعّال حالياً في (${activeSubs[0].package_name as string}). لا يمكن الاشتراك في باقة أخرى قبل انتهاء المدة المتبقية: ${remaining}.`,
+          },
+          { status: 409 }
+        );
+      }
+
       const packageId = body.packageId as string;
-      const packageName = body.packageName as string;
-      const paidUsd = Number(body.paidUsd);
-      const paidEth = body.paidEth as string;
-      const weeklyPromiseUsd = Number(body.weeklyPromiseUsd);
-      const txHash = body.txHash as string;
+      const pkg = PACKAGES.find((p) => p.id === packageId);
+      if (!pkg) {
+        return NextResponse.json(
+          { error: "الباقة المختارة غير صالحة" },
+          { status: 400 }
+        );
+      }
+
+      // 2. Deduct from Sub-Wallet Deposit Balance (deposit_balance_usd)
+      const currentDepositBalance = Number(user.deposit_balance_usd || 0);
+      if (currentDepositBalance < pkg.priceUsd) {
+        return NextResponse.json(
+          {
+            error: `رصيد المحفظة الاشتراك الحالي ($${currentDepositBalance.toFixed(2)}) غير كافٍ للاشتراك في ${pkg.name} ($${pkg.priceUsd.toFixed(2)}). يرجى الإيداع في عنوان محفظتك الاشتراك أولاً.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const ledgerTxRef = `LEDGER-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 
       await pool.query(
-        "INSERT INTO subscribed_packages (wallet_address, package_id, package_name, paid_usd, paid_eth, weekly_promise_usd, tx_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "UPDATE auth_users SET deposit_balance_usd = deposit_balance_usd - ?, package_promises_usd = package_promises_usd + ? WHERE id = ?",
+        [pkg.priceUsd, pkg.weeklyPromiseUsd, authUserId]
+      );
+
+      await pool.query(
+        "INSERT INTO subscribed_packages (wallet_address, package_id, package_name, paid_usd, paid_eth, weekly_promise_usd, tx_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 7 DAY))",
         [
           authUserId,
-          packageId,
-          packageName,
-          paidUsd,
-          paidEth,
-          weeklyPromiseUsd,
-          txHash,
+          pkg.id,
+          pkg.name,
+          pkg.priceUsd,
+          `${pkg.priceUsd} USD`,
+          pkg.weeklyPromiseUsd,
+          ledgerTxRef,
         ]
       );
+
       await pool.query(
-        "UPDATE auth_users SET package_promises_usd = package_promises_usd + ? WHERE id = ?",
-        [weeklyPromiseUsd, authUserId]
-      );
-      await pool.query(
-        "INSERT INTO activity_logs (id, wallet_address, type, title, amount_usd, tx_hash, details) VALUES (?, ?, 'package', ?, ?, ?, ?)",
+        "INSERT INTO activity_logs (id, wallet_address, type, title, amount_usd, details) VALUES (?, ?, 'package', ?, ?, ?)",
         [
           `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           authUserId,
-          `اشتراك فعلي: ${packageName}`,
-          weeklyPromiseUsd,
-          txHash,
-          `تم تحويل ${paidEth} ETH (${paidUsd} USD) وتفعيل العائد الأسبوعي`,
+          `تفعيل باقة: ${pkg.name}`,
+          pkg.priceUsd,
+          `تم خصم $${pkg.priceUsd.toFixed(2)} من رصيد المحفظة الاشتراك وتفعيل عائد أسبوعي $${pkg.weeklyPromiseUsd.toFixed(2)} لمدة 7 أيام`,
         ]
       );
 
-      // Credit real referrer if this user registered via a ?ref= link
+      // Credit real referrer if this user registered via ?ref=
       const referredBy = user.referred_by as string | null;
       if (referredBy && referredBy !== authUserId) {
         const bonus = 100;
@@ -125,30 +233,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      return NextResponse.json({ ok: true });
-    }
-
-    if (action === "welcome_bonus") {
-      const currentBal = Number(user.internal_balance_usd || 0);
-      const target = Number(body.targetUsd || 1000);
-      const needed = Math.max(0, Number((target - currentBal).toFixed(2)));
-      if (needed > 0) {
-        await pool.query(
-          "UPDATE auth_users SET internal_balance_usd = ?, demo_injected_usd = demo_injected_usd + ? WHERE id = ?",
-          [target, needed, authUserId]
-        );
-        await pool.query(
-          "INSERT INTO activity_logs (id, wallet_address, type, title, amount_usd, details) VALUES (?, ?, 'demo_fill', ?, ?, ?)",
-          [
-            `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            authUserId,
-            "تفعيل مكافأة الترحيب للوصول للحد الأدنى للسحب",
-            needed,
-            "تعبئة سريعة للوصول إلى الحد الأدنى للسحب $1,000.00",
-          ]
-        );
-      }
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, ledgerRef: ledgerTxRef });
     }
 
     if (action === "request_withdrawal") {
@@ -164,7 +249,7 @@ export async function POST(req: NextRequest) {
       const reason =
         (body.reason as string) || "بانتظار المراجعة الفنية من القسم المالي";
       const payoutAddr =
-        (body.walletAddress as string) ||
+        ((body.walletAddress as string) || "").trim() ||
         (user.wallet_address as string) ||
         authUserId;
 
@@ -179,7 +264,7 @@ export async function POST(req: NextRequest) {
           authUserId,
           "طلب سحب أرباح إلى المحفظة",
           currentBal,
-          "الطلب قيد المراجعة الفنية من قبل بوابة الدفع",
+          `العنوان: ${payoutAddr} • الطلب قيد المراجعة الفنية`,
         ]
       );
 
@@ -202,7 +287,7 @@ export async function POST(req: NextRequest) {
         [user.sub_wallet_id as string]
       );
       await pool.query(
-        "UPDATE auth_users SET internal_balance_usd = 0, ad_rewards_usd = 0, package_promises_usd = 0, referral_bonuses_usd = 0, demo_injected_usd = 0, referral_count = 0 WHERE id = ?",
+        "UPDATE auth_users SET deposit_balance_usd = 0, internal_balance_usd = 0, credited_onchain_usd = 0, ad_rewards_usd = 0, package_promises_usd = 0, referral_bonuses_usd = 0, demo_injected_usd = 0, referral_count = 0 WHERE id = ?",
         [authUserId]
       );
       return NextResponse.json({ ok: true });

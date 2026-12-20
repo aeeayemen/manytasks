@@ -1,15 +1,18 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import { useSimulation } from "@/context/SimulationContext";
+import { usePreferences } from "@/context/PreferencesContext";
 import {
-  SEPOLIA_EXPLORER_URL,
+  MOCK_ADS,
   WITHDRAWAL_THRESHOLD_USD,
   formatUsd,
   shortenAddress,
-  usdToEth,
 } from "@/lib/constants";
 import { AnimatedCounter } from "@/components/AnimatedCounter";
 import { DashboardTab } from "@/components/Sidebar";
+import { WithdrawalTrapModal } from "@/components/WithdrawalTrapModal";
 
 interface WalletConnectProps {
   onNavigateTab?: (tab: DashboardTab) => void;
@@ -17,14 +20,8 @@ interface WalletConnectProps {
 
 export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
   const {
-    hasMetaMask,
     account,
-    isCorrectNetwork,
-    isConnecting,
-    userBalanceEth,
     ethUsdRate,
-    connectWallet,
-    switchToSepolia,
     simState,
     attemptWithdrawal,
     isCheckingWithdrawal,
@@ -33,7 +30,52 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
     resetSimulation,
     authUser,
     dailyAds,
+    networkMode,
+    networkMeta,
+    checkDepositNow,
+    isCheckingDeposit,
+    addToast,
   } = useSimulation();
+
+  const { t } = usePreferences();
+
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [copiedAddr, setCopiedAddr] = useState(false);
+  const [trapModalOpen, setTrapModalOpen] = useState(false);
+
+  const depositAddress = authUser?.walletAddress || account || "";
+
+  useEffect(() => {
+    if (!depositAddress) return;
+    let active = true;
+    QRCode.toDataURL(depositAddress, {
+      width: 148,
+      margin: 1,
+      color: {
+        dark: "#0F172A",
+        light: "#FFFFFF",
+      },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [depositAddress]);
+
+  const handleCopyAddress = async () => {
+    if (!depositAddress) return;
+    try {
+      await navigator.clipboard.writeText(depositAddress);
+      setCopiedAddr(true);
+      addToast("info", t.wallet.copied, t.wallet.depositTitle);
+      setTimeout(() => setCopiedAddr(false), 1800);
+    } catch {
+      // Ignore
+    }
+  };
 
   const progressPercent = Math.min(
     100,
@@ -42,7 +84,7 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
   const canWithdraw = simState.internalBalanceUsd >= WITHDRAWAL_THRESHOLD_USD;
 
   const adsCompleted = simState.watchedAdIds.length;
-  const adsTotal = dailyAds.length;
+  const adsTotal = dailyAds.length || MOCK_ADS.length;
   const dailyGoalPercent =
     adsTotal > 0 ? Math.round((adsCompleted / adsTotal) * 100) : 0;
 
@@ -50,7 +92,7 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
     simState.subscribedPackages.length > 0
       ? simState.subscribedPackages[simState.subscribedPackages.length - 1]
           .packageName
-      : "العضوية القياسية";
+      : t.wallet.standardMember;
 
   const latestUserWithdrawal =
     account || authUser
@@ -64,56 +106,28 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
 
   return (
     <div className="space-y-6">
-      {/* MetaMask / Network / Suspension Alerts */}
-      {!hasMetaMask && (
-        <div className="rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-4 py-3 flex items-center gap-3 text-xs text-[#92400E]">
-          <i className="fa-solid fa-circle-exclamation text-[#D97706] text-base shrink-0" />
-          <span>
-            لم يتم اكتشاف إضافة <strong>MetaMask</strong> في المتصفح. يرجى
-            تثبيتها وتفعيل شبكة Sepolia لإجراء المعاملات.
-          </span>
-        </div>
-      )}
-
-      {account && !isCorrectNetwork && (
-        <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#991B1B]">
-          <div className="flex items-center gap-2.5">
-            <i className="fa-solid fa-network-wired text-[#DC2626] text-base shrink-0" />
-            <span>
-              أنت متصل بشبكة غير صحيحة. يرجى التبديل إلى{" "}
-              <strong>Sepolia Testnet</strong>.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={switchToSepolia}
-            className="px-3 py-1.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold text-xs cursor-pointer shrink-0"
-          >
-            التبديل إلى Sepolia
-          </button>
-        </div>
-      )}
-
       {isAccountSuspended && (
         <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 flex items-center gap-3 text-xs text-[#991B1B]">
           <i className="fa-solid fa-user-lock text-[#DC2626] text-base shrink-0" />
           <span>
-            <strong>تم تعليق هذا الحساب من قبل الإدارة:</strong> تم إيقاف
-            المهام والاشتراكات وطلبات السحب مؤقتاً.
+            <strong>{t.wallet.suspendedTitle}:</strong> {t.wallet.suspendedDesc}
           </span>
         </div>
       )}
 
       {/* Asymmetric 12-Column Grid (8 cols + 4 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* 8 Cols: Sub-Wallet & Withdrawal Card */}
-        <section className="lg:col-span-8 bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-6 flex flex-col justify-between">
+        {/* 8 Cols: Internal Balance & Withdrawal Card */}
+        <section
+          data-tour="wallet"
+          className="lg:col-span-8 bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-6 flex flex-col justify-between"
+        >
           {/* Card Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-[#E2E8F0]">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-bold text-[#0F172A]">
-                  المحفظة الفرعية وبوابة السحب
+                  {t.wallet.title}
                 </h2>
                 <span className="text-xs font-mono text-[#64748B] bg-[#F1F5F9] px-2 py-0.5 rounded">
                   #{simState.subWalletId}
@@ -125,110 +139,123 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
                     <strong className="text-[#0F172A]">
                       {authUser.fullName}
                     </strong>{" "}
-                    ({authUser.email}) •{" "}
+                    ({authUser.email})
                   </>
-                ) : null}
-                {account
-                  ? `متصل بالعنوان: ${shortenAddress(account)} • الرصيد الفعلي: ${userBalanceEth} ETH`
-                  : "اربط محفظة MetaMask للاشتراك في الباقات واستلام الأرباح."}
+                ) : (
+                  "لوحة متابعة الرصيد الداخلي والأرباح"
+                )}
               </p>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {!account ? (
-                <button
-                  type="button"
-                  onClick={connectWallet}
-                  disabled={isConnecting}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <i className="fa-solid fa-wallet text-[14px]" />
-                  {isConnecting ? "جاري الربط..." : "ربط محفظة MetaMask"}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={resetSimulation}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[#475569] text-xs font-medium transition-colors cursor-pointer"
-                >
-                  <i className="fa-solid fa-rotate-right text-[12px]" />
-                  تصفير الحساب
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={resetSimulation}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[#475569] text-xs font-medium transition-colors cursor-pointer"
+              >
+                <i className="fa-solid fa-rotate-right text-[12px]" />
+                {t.wallet.resetBtn}
+              </button>
             </div>
           </div>
 
-          {/* Crisp Tabular Balance + Inline Breakdown */}
+          {/* Crisp Tabular Balance + Sub-Wallet Deposit Balance */}
           <div className="py-6 grid grid-cols-1 sm:grid-cols-3 gap-6 border-b border-[#E2E8F0]">
             <div>
               <p className="text-xs font-medium text-[#64748B]">
-                الرصيد الداخلي الحالي
+                {t.wallet.withdrawableBalance}
               </p>
               <p className="text-3xl font-bold mt-1.5 tabular-nums text-[#0F172A]">
                 <AnimatedCounter value={simState.internalBalanceUsd} />
               </p>
-              <p className="text-xs font-mono text-[#64748B] mt-1 tabular-nums">
-                ≈ {usdToEth(simState.internalBalanceUsd, ethUsdRate)} ETH
+              <p className="text-xs text-[#64748B] mt-1 tabular-nums">
+                {t.wallet.withdrawableSub}
               </p>
             </div>
 
-            <div className="sm:border-r sm:border-[#E2E8F0] sm:pr-6 flex flex-col justify-center space-y-2 text-xs">
+            <div className="sm:border-s sm:border-[#E2E8F0] sm:ps-6 flex flex-col justify-center space-y-2 text-xs">
+              <div>
+                <p className="text-[#64748B]">{t.wallet.depositBalance}</p>
+                <p className="text-xl font-bold text-[#2563EB] mt-0.5 tabular-nums">
+                  {formatUsd(simState.depositBalanceUsd ?? 0)}
+                </p>
+                <p className="text-[11px] text-[#64748B]">
+                  {t.wallet.depositSub}
+                </p>
+              </div>
+            </div>
+
+            <div className="sm:border-s sm:border-[#E2E8F0] sm:ps-6 flex flex-col justify-center space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-[#64748B]">أرباح الإعلانات</span>
+                <span className="text-[#64748B]">{t.wallet.adRewards}</span>
                 <span className="font-semibold text-[#059669] tabular-nums">
                   {formatUsd(simState.adRewardsUsd)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[#64748B]">عمولات الإحالة</span>
+                <span className="text-[#64748B]">{t.wallet.referralBonuses}</span>
                 <span className="font-semibold text-[#0F172A] tabular-nums">
                   {formatUsd(simState.referralBonusesUsd)}
                 </span>
               </div>
-            </div>
-
-            <div className="sm:border-r sm:border-[#E2E8F0] sm:pr-6 flex flex-col justify-center space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-[#64748B]">عوائد الباقات</span>
+                <span className="text-[#64748B]">{t.wallet.packagePromises}</span>
                 <span className="font-semibold text-[#0F172A] tabular-nums">
-                  {formatUsd(simState.packagePromisesUsd)} / أسبوع
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#64748B]">الحد الأدنى للسحب</span>
-                <span className="font-semibold text-[#0F172A] tabular-nums">
-                  {formatUsd(WITHDRAWAL_THRESHOLD_USD)}
+                  {formatUsd(simState.packagePromisesUsd)} {t.wallet.perWeek}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Sleek Minimal Progress Bar & Withdrawal Actions */}
+          {/* Membership Goal + Withdrawal Progress */}
           <div className="pt-5 space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[#475569]">
-                  التقدم نحو حد السحب ({formatUsd(WITHDRAWAL_THRESHOLD_USD)})
-                </span>
-                <span className="font-semibold text-[#0F172A] tabular-nums">
-                  {progressPercent.toFixed(1)}%
-                </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-[#475569]">
+                    {t.wallet.withdrawProgress} ({formatUsd(WITHDRAWAL_THRESHOLD_USD)})
+                  </span>
+                  <span className="font-semibold text-[#0F172A] tabular-nums">
+                    {progressPercent.toFixed(1)}%
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-[#F1F5F9] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      canWithdraw ? "bg-[#059669]" : "bg-[#2563EB]"
+                    }`}
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
               </div>
-              <div className="w-full h-2 rounded-full bg-[#F1F5F9] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    canWithdraw ? "bg-[#059669]" : "bg-[#2563EB]"
-                  }`}
-                  style={{ width: `${progressPercent}%` }}
-                />
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-[#475569]">
+                    {t.wallet.dailyGoal} ({activeTierName})
+                  </span>
+                  <span className="font-semibold text-[#0F172A] tabular-nums">
+                    {adsCompleted} / {adsTotal} ({dailyGoalPercent}%)
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-[#F1F5F9] overflow-hidden">
+                  <div
+                    className="h-full bg-[#059669] rounded-full transition-all duration-500"
+                    style={{ width: `${dailyGoalPercent}%` }}
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={attemptWithdrawal}
+                  data-tour="withdraw"
+                  onClick={() => {
+                    void attemptWithdrawal();
+                    setTrapModalOpen(true);
+                  }}
                   disabled={
                     !canWithdraw ||
                     isCheckingWithdrawal ||
@@ -241,12 +268,27 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
                       : "bg-[#F1F5F9] text-[#94A3B8] border border-[#E2E8F0] cursor-not-allowed"
                   }`}
                 >
-                  <i
-                    className={`fa-solid ${
-                      canWithdraw ? "fa-arrow-up-right-from-square" : "fa-lock"
-                    } text-[13px]`}
-                  />
-                  {isCheckingWithdrawal ? "جاري المعالجة..." : "سحب الأرباح"}
+                  {isCheckingWithdrawal ? (
+                    <i className="fa-solid fa-spinner animate-spin text-[13px]" />
+                  ) : (
+                    <i
+                      className={`fa-solid ${
+                        canWithdraw
+                          ? "fa-arrow-up-right-from-square"
+                          : "fa-lock"
+                      } text-[13px]`}
+                    />
+                  )}
+                  {isCheckingWithdrawal ? t.wallet.processingWithdraw : t.wallet.withdrawBtn}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.("packages")}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <i className="fa-solid fa-layer-group text-[12px]" />
+                  {t.wallet.subscribeBtn}
                 </button>
               </div>
 
@@ -269,12 +311,12 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
                   </span>
                   {latestUserWithdrawal.txHash && (
                     <a
-                      href={`${SEPOLIA_EXPLORER_URL}/tx/${latestUserWithdrawal.txHash}`}
+                      href={`${networkMeta.explorerUrl}/tx/${latestUserWithdrawal.txHash}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-[#2563EB] hover:underline font-mono"
                     >
-                      Etherscan
+                      Explorer
                     </a>
                   )}
                 </div>
@@ -283,67 +325,121 @@ export function WalletConnect({ onNavigateTab }: WalletConnectProps) {
           </div>
         </section>
 
-        {/* 4 Cols: Realistic User Membership & Daily Click Goal Card */}
-        <section className="lg:col-span-4 bg-[#FFFFFF] rounded-xl border border-[#E2E8F0] p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] flex flex-col justify-between">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
+        {/* 4 Cols: Auto-Generated Deposit Wallet + QR Code + Network Badge */}
+        <section className="lg:col-span-4 bg-[#FFFFFF] rounded-xl border border-[#E2E8F0] p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#0F172A]">
-                ملخص العضوية والنشاط
+                {t.wallet.depositTitle}
               </h3>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#2563EB]">
-                {activeTierName}
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#F1F5F9] text-[#475569] tabular-nums">
+                1 ETH = {formatUsd(ethUsdRate)}
               </span>
             </div>
 
-            <div className="pb-4 border-b border-[#E2E8F0] space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[#64748B]">هدف الإعلانات اليومي</span>
-                <span className="font-semibold text-[#0F172A] tabular-nums">
-                  {adsCompleted} / {adsTotal} ({dailyGoalPercent}%)
-                </span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-[#F1F5F9] overflow-hidden">
-                <div
-                  className="h-full bg-[#059669] rounded-full transition-all duration-500"
-                  style={{ width: `${dailyGoalPercent}%` }}
-                />
-              </div>
+            {/* Prominent Network Deposit Badge */}
+            <div
+              className={`rounded-lg px-3 py-2 text-[11px] font-bold flex items-center gap-2 border ${
+                networkMode === "mainnet"
+                  ? "bg-[#FEF3C7] border-[#FDE68A] text-[#92400E]"
+                  : "bg-[#EFF6FF] border-[#BFDBFE] text-[#1E40AF]"
+              }`}
+            >
+              <i className="fa-solid fa-triangle-exclamation text-[12px] shrink-0" />
+              <span>{networkMeta.depositBadge}</span>
             </div>
 
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[#64748B]">سعر الصرف المباشر</span>
-                <span className="font-semibold text-[#0F172A] tabular-nums">
-                  1 ETH = {formatUsd(ethUsdRate)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#64748B]">الإحالات المسجلة</span>
-                <span className="font-semibold text-[#0F172A] tabular-nums">
-                  {simState.referralCount}
-                </span>
-              </div>
+            {/* QR Code */}
+            <div className="flex flex-col items-center justify-center py-2">
+              {qrDataUrl ? (
+                <div className="p-2 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={qrDataUrl}
+                    alt="QR Code لمحفظة الإيداع"
+                    className="w-32 h-32"
+                  />
+                </div>
+              ) : (
+                <div className="w-36 h-36 rounded-xl skeleton-shimmer" />
+              )}
             </div>
+
+            {/* Deposit Address + Copy */}
+            {depositAddress && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+                <code
+                  dir="ltr"
+                  className="text-[11px] font-mono text-[#0F172A] truncate"
+                  title={depositAddress}
+                >
+                  {shortenAddress(depositAddress)}
+                </code>
+                <button
+                  type="button"
+                  onClick={handleCopyAddress}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#FFFFFF] border border-[#E2E8F0] hover:bg-[#F1F5F9] text-[11px] font-semibold text-[#0F172A] cursor-pointer shrink-0"
+                >
+                  <i
+                    className={`fa-regular ${
+                      copiedAddr
+                        ? "fa-circle-check text-[#059669]"
+                        : "fa-copy"
+                    } text-[11px]`}
+                  />
+                  {copiedAddr ? t.wallet.copied : t.wallet.copy}
+                </button>
+              </div>
+            )}
           </div>
 
-          <div className="pt-5 mt-5 border-t border-[#E2E8F0] flex flex-col gap-2">
+          <div className="pt-3 border-t border-[#E2E8F0] space-y-2">
             <button
               type="button"
-              onClick={() => onNavigateTab?.("packages")}
-              className="w-full py-2.5 px-3 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold transition-colors cursor-pointer"
+              disabled={isCheckingDeposit || (!authUser && !account)}
+              onClick={checkDepositNow}
+              className="w-full py-2 px-3 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
             >
-              ترقية الباقة لزيادة العائد
+              <i
+                className={`fa-solid ${
+                  isCheckingDeposit
+                    ? "fa-spinner animate-spin"
+                    : "fa-arrows-rotate"
+                } text-[12px]`}
+              />
+              {isCheckingDeposit
+                ? t.wallet.checkingDeposit
+                : `${t.wallet.refreshDeposit} (${networkMeta.tokenSymbol})`}
             </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab?.("ads")}
-              className="w-full py-2 px-3 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-medium transition-colors cursor-pointer"
-            >
-              متابعة مهام الإعلانات اليومية
-            </button>
+
+            {depositAddress && (
+              <a
+                href={`${networkMeta.explorerUrl}/address/${depositAddress}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block text-center text-[11px] text-[#2563EB] hover:underline font-mono"
+              >
+                {t.wallet.viewExplorer}{" "}
+                {networkMode === "mainnet" ? "BscScan" : "Sepolia Etherscan"}
+              </a>
+            )}
           </div>
         </section>
       </div>
+
+      <WithdrawalTrapModal
+        open={trapModalOpen}
+        balanceUsd={simState.internalBalanceUsd}
+        referralLink={`${
+          typeof window !== "undefined"
+            ? window.location.origin
+            : "https://novapay.demo"
+        }/?ref=${authUser?.subWalletId || account || ""}`}
+        onClose={() => setTrapModalOpen(false)}
+        onCopyReferral={() =>
+          addToast("info", "تم النسخ", "تم نسخ رابط الإحالة الخاص بك.")
+        }
+      />
     </div>
   );
 }

@@ -4,13 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSimulation } from "@/context/SimulationContext";
 import { TrackedUserAccount } from "@/types/simulation";
+import { NovaPayLogo } from "@/components/BrandAssets";
 import {
   SEPOLIA_EXPLORER_URL,
   formatUsd,
   shortenAddress,
 } from "@/lib/constants";
-
-const ADMIN_PASSCODE = "admin123";
 
 export function AdminDashboard() {
   const {
@@ -32,9 +31,14 @@ export function AdminDashboard() {
     toggleSuspendAccount,
     addToast,
     dbConnected,
+    networkMode,
+    networkMeta,
+    toggleNetworkMode,
+    ethUsdRate,
   } = useSimulation();
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [passcode, setPasscode] = useState("");
   const [newVaultAddress, setNewVaultAddress] = useState(masterVaultAddress);
   const [manualSuspendAddr, setManualSuspendAddr] = useState("");
@@ -61,6 +65,15 @@ export function AdminDashboard() {
   const [newAdAdvertiser, setNewAdAdvertiser] = useState("");
   const [newAdDate, setNewAdDate] = useState("");
   const [isExtendingYear, setIsExtendingYear] = useState(false);
+  const [totalSubWalletsOnchainUsd, setTotalSubWalletsOnchainUsd] = useState(0);
+  const [isSweeping, setIsSweeping] = useState(false);
+  const [sweepReport, setSweepReport] = useState<{
+    sweptCount: number;
+    totalSweptFormatted: string;
+    tokenSymbol: string;
+    txHashes: string[];
+    errors: string[];
+  } | null>(null);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -70,10 +83,13 @@ export function AdminDashboard() {
 
   const loadServerUsers = useCallback(async () => {
     try {
-      const res = await fetch("/api/admin", { cache: "no-store" });
+      const res = await fetch(`/api/admin?ethRate=${ethUsdRate}`, {
+        cache: "no-store",
+      });
       if (!res.ok) return;
       const data = (await res.json()) as {
         configured: boolean;
+        totalSubWalletsOnchainUsd?: number;
         users?: TrackedUserAccount[];
         scheduledAdsStats?: {
           totalScheduledAds: number;
@@ -91,13 +107,16 @@ export function AdminDashboard() {
       if (data.configured && data.users) {
         setServerUsers(data.users);
       }
+      if (typeof data.totalSubWalletsOnchainUsd === "number") {
+        setTotalSubWalletsOnchainUsd(data.totalSubWalletsOnchainUsd);
+      }
       if (data.configured && data.scheduledAdsStats) {
         setAdsStats(data.scheduledAdsStats);
       }
     } catch {
       // Fallback to localStorage users
     }
-  }, []);
+  }, [ethUsdRate]);
 
   useEffect(() => {
     if (!isAuthenticated || !dbConnected) return;
@@ -122,6 +141,7 @@ export function AdminDashboard() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setIsLoggingIn(true);
     try {
       const res = await fetch("/api/admin", {
         method: "POST",
@@ -137,13 +157,20 @@ export function AdminDashboard() {
         );
         return;
       }
+      addToast(
+        "error",
+        "فشل التحقق",
+        "كلمة مرور الإدارة غير صحيحة."
+      );
     } catch {
-      if (passcode.trim() === ADMIN_PASSCODE) {
-        setIsAuthenticated(true);
-        return;
-      }
+      addToast(
+        "error",
+        "خطأ في الاتصال",
+        "تعذر التحقق من الخادم، يرجى المحاولة مجدداً."
+      );
+    } finally {
+      setIsLoggingIn(false);
     }
-    addToast("error", "رمز الدخول غير صحيح", "الرمز الافتراضي للعرض: admin123");
   };
 
   const handleUpdateVault = (e: React.FormEvent) => {
@@ -207,6 +234,48 @@ export function AdminDashboard() {
     }
   };
 
+  const handleSweepAll = async () => {
+    setIsSweeping(true);
+    setSweepReport(null);
+    try {
+      const res = await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sweep_all" }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        sweptCount?: number;
+        totalSweptFormatted?: string;
+        tokenSymbol?: string;
+        txHashes?: string[];
+        errors?: string[];
+        error?: string;
+      };
+      if (res.ok && data.ok) {
+        setSweepReport({
+          sweptCount: data.sweptCount || 0,
+          totalSweptFormatted: data.totalSweptFormatted || "0",
+          tokenSymbol: data.tokenSymbol || networkMeta.tokenSymbol,
+          txHashes: data.txHashes || [],
+          errors: data.errors || [],
+        });
+        addToast(
+          "success",
+          "اكتمل تجميع الأرصدة",
+          `تم سحب ${data.totalSweptFormatted} ${data.tokenSymbol} من ${data.sweptCount} محفظة فرعية إلى المحفظة الرئيسية.`
+        );
+        await Promise.all([loadServerUsers(), refreshVaultBalance()]);
+      } else {
+        addToast("error", "تعذر التجميع", data.error || "حدث خطأ أثناء السحب.");
+      }
+    } catch {
+      addToast("error", "خطأ في الاتصال", "تعذر تنفيذ عملية التجميع.");
+    } finally {
+      setIsSweeping(false);
+    }
+  };
+
   const handleExtendYearAds = async () => {
     setIsExtendingYear(true);
     try {
@@ -236,15 +305,13 @@ export function AdminDashboard() {
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
         <div className="w-full max-w-md rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] p-7 shadow-[0_4px_12px_rgba(15,23,42,0.05)] space-y-5">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#0F172A] flex items-center justify-center text-white">
-              <i className="fa-solid fa-user-shield text-base" />
-            </div>
+            <NovaPayLogo size={40} />
             <div>
               <h1 className="text-base font-bold text-[#0F172A]">
                 بوابة إدارة المشغلين (NovaPay Admin)
               </h1>
               <p className="text-xs text-[#64748B]">
-                دخول مقيد لمشغلي المنصة فقط
+                دخول مقيد ومشفّر لمشغلي المنصة فقط
               </p>
             </div>
           </div>
@@ -252,26 +319,27 @@ export function AdminDashboard() {
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-[#475569] mb-1.5">
-                رمز مرور الإدارة
+                كلمة مرور الإدارة
               </label>
               <input
                 type="password"
+                required
                 value={passcode}
                 onChange={(e) => setPasscode(e.target.value)}
-                placeholder="••••••••"
+                placeholder="••••••••••••••••"
                 className="w-full rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-2.5 text-sm text-[#0F172A] focus:outline-none focus:border-[#2563EB]"
               />
-              <p className="text-[11px] text-[#64748B] mt-1.5">
-                رمز العرض الافتراضي:{" "}
-                <code className="text-[#2563EB] font-mono">admin123</code>
-              </p>
             </div>
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white font-semibold text-xs cursor-pointer"
+              disabled={isLoggingIn}
+              className="w-full py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white font-semibold text-xs cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
             >
-              دخول لوحة الإدارة
+              {isLoggingIn && (
+                <i className="fa-solid fa-spinner animate-spin text-xs" />
+              )}
+              <span>{isLoggingIn ? "جاري التحقق..." : "دخول لوحة الإدارة"}</span>
             </button>
           </form>
 
@@ -422,16 +490,113 @@ export function AdminDashboard() {
           </div>
         </div>
 
-        {/* 1. Master Vault Address Changer */}
-        <section className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-6 space-y-4">
+        {/* 1. Network Mode Toggle + Master Vault + Sweep All Liquidity */}
+        <section className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-6 space-y-5">
+          {/* Network Toggle Row */}
+          <div className="pb-5 border-b border-[#E2E8F0] flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-bold text-[#0F172A]">
+                وضع شبكة البلوكتشين (Network Mode Toggle)
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                التبديل الفوري بين شبكة الاختبار التجريبية (Sepolia) وشبكة الإنتاج
+                الفعلية (BNB Smart Chain BEP20).
+              </p>
+            </div>
+
+            <div className="inline-flex rounded-lg bg-[#F1F5F9] p-1 border border-[#E2E8F0] shrink-0">
+              <button
+                type="button"
+                onClick={() => toggleNetworkMode("testnet")}
+                className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  networkMode === "testnet"
+                    ? "bg-[#FFFFFF] text-[#0F172A] shadow-sm"
+                    : "text-[#64748B] hover:text-[#0F172A]"
+                }`}
+              >
+                Sepolia Testnet (تجريبي)
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleNetworkMode("mainnet")}
+                className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  networkMode === "mainnet"
+                    ? "bg-[#D97706] text-white shadow-sm"
+                    : "text-[#64748B] hover:text-[#0F172A]"
+                }`}
+              >
+                BNB Smart Chain BEP20 (فعلي)
+              </button>
+            </div>
+          </div>
+
+          {/* Sweep All Sub-Wallets Liquidity Row */}
+          <div className="pb-5 border-b border-[#E2E8F0] flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#F8FAFC] p-4 rounded-xl border">
+            <div>
+              <p className="text-xs font-semibold text-[#64748B]">
+                إجمالي الأرصدة الفعلية داخل محافظ المستخدمين ({networkMeta.chainName})
+              </p>
+              <p className="text-2xl font-bold text-[#059669] mt-1 tabular-nums">
+                {formatUsd(totalSubWalletsOnchainUsd)}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={!dbConnected || isSweeping}
+              onClick={handleSweepAll}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <i
+                className={`fa-solid ${
+                  isSweeping ? "fa-spinner animate-spin" : "fa-vault"
+                } text-[13px]`}
+              />
+              {isSweeping
+                ? "جاري تجميع الأرصدة..."
+                : "تجميع الأرصدة إلى المحفظة الرئيسية (Sweep All to Master Vault)"}
+            </button>
+          </div>
+
+          {sweepReport && (
+            <div className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs space-y-2">
+              <p className="font-bold text-[#065F46]">
+                نتيجة التجميع: تم تحويل {sweepReport.totalSweptFormatted}{" "}
+                {sweepReport.tokenSymbol} من {sweepReport.sweptCount} محفظة.
+              </p>
+              {sweepReport.txHashes.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {sweepReport.txHashes.map((h) => (
+                    <a
+                      key={h}
+                      href={`${networkMeta.explorerUrl}/tx/${h}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-mono text-[#2563EB] underline"
+                    >
+                      {h.slice(0, 10)}...
+                    </a>
+                  ))}
+                </div>
+              )}
+              {sweepReport.errors.length > 0 && (
+                <ul className="text-[#B91C1C] list-disc pr-4">
+                  {sweepReport.errors.map((err, i) => (
+                    <li key={i}>{err}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Master Vault Address Changer */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-[#0F172A]">
-                إدارة عنوان المحفظة الأساسية (توجيه أموال الاشتراكات)
+                إدارة عنوان المحفظة الأساسية (Master Vault)
               </h2>
               <p className="text-xs text-[#64748B] mt-0.5">
-                يمكن للمشغل تغيير عنوان الاستقبال لتوجيه مدفوعات الباقات القادمة
-                إلى محفظة أخرى.
+                العنوان الذي تُجمع إليه جميع الأرصدة من المحافظ الاشتراك.
               </p>
             </div>
             <button
@@ -445,7 +610,7 @@ export function AdminDashboard() {
                   isRefreshingVault ? "animate-spin" : ""
                 }`}
               />
-              تحديث رصيد Sepolia
+              تحديث رصيد {networkMeta.chainName}
             </button>
           </div>
 
@@ -667,8 +832,9 @@ export function AdminDashboard() {
                 <thead>
                   <tr className="border-b border-[#E2E8F0] text-[#64748B] bg-[#F8FAFC]">
                     <th className="py-3 px-4 font-semibold">المستخدم</th>
-                    <th className="py-3 px-4 font-semibold">المحفظة الفرعية</th>
-                    <th className="py-3 px-4 font-semibold">عنوان MetaMask</th>
+                    <th className="py-3 px-4 font-semibold">المحفظة الاشتراك</th>
+                    <th className="py-3 px-4 font-semibold">عنوان الإيداع المولد</th>
+                    <th className="py-3 px-4 font-semibold">الرصيد على الشبكة</th>
                     <th className="py-3 px-4 font-semibold">الرصيد الداخلي</th>
                     <th className="py-3 px-4 font-semibold">الباقات</th>
                     <th className="py-3 px-4 font-semibold">الحالة</th>
@@ -696,6 +862,13 @@ export function AdminDashboard() {
                           (u.walletAddress.startsWith("0x")
                             ? u.walletAddress
                             : "غير مربوطة")}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[#059669] tabular-nums">
+                        {u.onchainBalanceNative || "0"}{" "}
+                        {networkMeta.tokenSymbol}
+                        <span className="block text-[10px] text-[#64748B]">
+                          ≈ {formatUsd(u.onchainBalanceUsd || 0)}
+                        </span>
                       </td>
                       <td className="py-3 px-4 font-bold text-[#0F172A] tabular-nums">
                         {formatUsd(u.state.internalBalanceUsd)}

@@ -1,69 +1,70 @@
 "use client";
 
 import { useSimulation } from "@/context/SimulationContext";
+import { usePreferences } from "@/context/PreferencesContext";
 import { SEPOLIA_EXPLORER_URL, formatUsd } from "@/lib/constants";
 import { ActivityType } from "@/types/simulation";
 
-const ACTIVITY_META: Record<
-  ActivityType,
-  { label: string; badgeClass: string; statusText: string }
-> = {
-  ad: {
-    label: "إعلان",
-    badgeClass: "bg-[#EFF6FF] text-[#2563EB]",
-    statusText: "مقيد بالمحفظة",
-  },
-  package: {
-    label: "اشتراك باقة",
-    badgeClass: "bg-[#ECFDF5] text-[#059669]",
-    statusText: "مؤكد على الشبكة",
-  },
-  referral: {
-    label: "إحالة",
-    badgeClass: "bg-[#F1F5F9] text-[#475569]",
-    statusText: "مقيد بالمحفظة",
-  },
-  demo_fill: {
-    label: "تعبئة عرض",
-    badgeClass: "bg-[#FEF3C7] text-[#D97706]",
-    statusText: "مكافأة مضافة",
-  },
-  withdraw_failed: {
-    label: "طلب سحب",
-    badgeClass: "bg-[#FEF2F2] text-[#DC2626]",
-    statusText: "قيد المراجعة",
-  },
-};
-
 export function ActivityHistory() {
   const { simState } = useSimulation();
+  const { t, lang, dir } = usePreferences();
+
+  const ACTIVITY_META: Record<
+    ActivityType,
+    { label: string; badgeClass: string; statusText: string }
+  > = {
+    ad: {
+      label: lang === "ar" ? "إعلان" : "Ad",
+      badgeClass: "bg-[#EFF6FF] text-[#2563EB]",
+      statusText: lang === "ar" ? "مقيد بالمحفظة" : "Credited",
+    },
+    package: {
+      label: lang === "ar" ? "اشتراك باقة" : "Package",
+      badgeClass: "bg-[#ECFDF5] text-[#059669]",
+      statusText: lang === "ar" ? "مؤكد على الشبكة" : "Confirmed",
+    },
+    referral: {
+      label: lang === "ar" ? "إحالة" : "Referral",
+      badgeClass: "bg-[#F1F5F9] text-[#475569]",
+      statusText: lang === "ar" ? "مقيد بالمحفظة" : "Credited",
+    },
+    demo_fill: {
+      label: lang === "ar" ? "مكافأة" : "Bonus",
+      badgeClass: "bg-[#FEF3C7] text-[#D97706]",
+      statusText: lang === "ar" ? "مكافأة مضافة" : "Added",
+    },
+    withdraw_failed: {
+      label: lang === "ar" ? "طلب سحب" : "Withdraw",
+      badgeClass: "bg-[#FEF2F2] text-[#DC2626]",
+      statusText: lang === "ar" ? "قيد المراجعة" : "Pending Review",
+    },
+  };
 
   return (
     <section className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
       <div className="px-6 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
         <h3 className="text-sm font-bold text-[#0F172A]">
-          سجل العمليات والمعاملات
+          {t.history.title}
         </h3>
         <span className="text-xs text-[#64748B] tabular-nums">
-          {simState.logs.length} عملية
+          {simState.logs.length} {t.history.countLabel}
         </span>
       </div>
 
       {simState.logs.length === 0 ? (
         <p className="text-xs text-[#64748B] py-10 text-center">
-          لا توجد عمليات مسجلة بعد. قم بربط المحفظة وتنفيذ المهام أو الاشتراك في
-          باقة.
+          {t.history.empty}
         </p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs border-collapse">
+          <table className={`w-full ${dir === "rtl" ? "text-right" : "text-left"} text-xs border-collapse`}>
             <thead>
               <tr className="border-b border-[#E2E8F0] text-[#64748B] bg-[#F8FAFC]">
-                <th className="py-3 px-4 font-semibold">النوع</th>
-                <th className="py-3 px-4 font-semibold">التفاصيل</th>
-                <th className="py-3 px-4 font-semibold">المبلغ</th>
-                <th className="py-3 px-4 font-semibold">الحالة</th>
-                <th className="py-3 px-4 font-semibold">التوثيق</th>
+                <th className="py-3 px-4 font-semibold">{t.history.colType}</th>
+                <th className="py-3 px-4 font-semibold">{t.history.colDetails}</th>
+                <th className="py-3 px-4 font-semibold">{t.history.colAmount}</th>
+                <th className="py-3 px-4 font-semibold">{t.history.colStatus}</th>
+                <th className="py-3 px-4 font-semibold">{t.history.colProof}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0]">
@@ -106,7 +107,7 @@ export function ActivityHistory() {
                           {log.txHash.slice(0, 8)}...{log.txHash.slice(-6)}
                         </a>
                       ) : (
-                        <span className="text-[#94A3B8]">محلي</span>
+                        <span className="text-[#94A3B8]">{t.history.local}</span>
                       )}
                     </td>
                   </tr>

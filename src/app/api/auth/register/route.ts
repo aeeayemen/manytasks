@@ -1,9 +1,11 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { RowDataPacket } from "mysql2";
+import { Wallet } from "ethers";
 import { ensureSchema, getPool, isMysqlConfigured } from "@/lib/db";
 import {
   SESSION_COOKIE_NAME,
+  encryptPrivateKey,
   hashPassword,
   signSessionToken,
 } from "@/lib/auth";
@@ -67,7 +69,11 @@ export async function POST(req: NextRequest) {
     const subWalletId = `SUB-NP-${Math.floor(10000 + Math.random() * 90000)}`;
     const passwordHash = hashPassword(password);
 
-    // Resolve referrer if ?ref= matches sub_wallet_id, id, or wallet_address
+    // Auto-generate unique EVM wallet in backend & encrypt private key with AES-256-GCM
+    const generatedWallet = Wallet.createRandom();
+    const depositAddress = generatedWallet.address.toLowerCase();
+    const encryptedPk = encryptPrivateKey(generatedWallet.privateKey);
+
     let referredById: string | null = null;
     if (refInput) {
       const [refRows] = await pool.query<RowDataPacket[]>(
@@ -80,9 +86,19 @@ export async function POST(req: NextRequest) {
     }
 
     await pool.query(
-      `INSERT INTO auth_users (id, full_name, email, phone, password_hash, sub_wallet_id, referred_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [userId, fullName, email, phone, passwordHash, subWalletId, referredById]
+      `INSERT INTO auth_users (id, full_name, email, phone, password_hash, sub_wallet_id, wallet_address, encrypted_private_key, referred_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        userId,
+        fullName,
+        email,
+        phone,
+        passwordHash,
+        subWalletId,
+        depositAddress,
+        encryptedPk,
+        referredById,
+      ]
     );
 
     await pool.query(
@@ -91,8 +107,8 @@ export async function POST(req: NextRequest) {
       [
         `log-reg-${Date.now()}`,
         userId,
-        `إنشاء حساب وتوليد المحفظة الفرعية (${subWalletId})`,
-        `باسم: ${fullName} (${email})`,
+        `إنشاء الحساب وتوليد المحفظة (${subWalletId})`,
+        `عنوان الإيداع: ${depositAddress}`,
       ]
     );
 
@@ -105,6 +121,7 @@ export async function POST(req: NextRequest) {
         email,
         phone,
         subWalletId,
+        walletAddress: depositAddress,
       },
     });
 

@@ -2,6 +2,7 @@
 
 import { useSimulation } from "@/context/SimulationContext";
 import { AuthScreen } from "@/components/AuthScreen";
+import { LoadingScreen } from "@/components/BrandAssets";
 
 export function PlatformShell({ children }: { children: React.ReactNode }) {
   const { platformClosed, dbConnected, isAuthLoading, authUser } =
@@ -30,14 +31,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   }
 
   if (isAuthLoading) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
-        <div className="flex items-center gap-2.5 text-sm font-medium text-[#64748B]">
-          <i className="fa-solid fa-spinner animate-spin text-[#2563EB]" />
-          <span>جاري تحميل الحساب...</span>
-        </div>
-      </div>
-    );
+    return <LoadingScreen message="جاري التحقق من الجلسة وتحميل المحفظة..." />;
   }
 
   if (dbConnected && !authUser) {

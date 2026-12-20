@@ -67,6 +67,9 @@ export async function ensureSchema(): Promise<void> {
           password_hash VARCHAR(255) NOT NULL,
           sub_wallet_id VARCHAR(32) NOT NULL UNIQUE,
           wallet_address VARCHAR(64) NULL,
+          encrypted_private_key TEXT NULL,
+          credited_onchain_usd DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+          deposit_balance_usd DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
           internal_balance_usd DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
           ad_rewards_usd DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
           package_promises_usd DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
@@ -79,6 +82,26 @@ export async function ensureSchema(): Promise<void> {
           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
+
+      const [encCol] = await pool.query<RowDataPacket[]>(
+        "SHOW COLUMNS FROM auth_users LIKE 'encrypted_private_key'"
+      );
+      if (encCol.length === 0) {
+        await pool.query(
+          "ALTER TABLE auth_users ADD COLUMN encrypted_private_key TEXT NULL AFTER wallet_address"
+        );
+        await pool.query(
+          "ALTER TABLE auth_users ADD COLUMN credited_onchain_usd DECIMAL(12, 2) NOT NULL DEFAULT 0.00 AFTER encrypted_private_key"
+        );
+      }
+      const [depBalCol] = await pool.query<RowDataPacket[]>(
+        "SHOW COLUMNS FROM auth_users LIKE 'deposit_balance_usd'"
+      );
+      if (depBalCol.length === 0) {
+        await pool.query(
+          "ALTER TABLE auth_users ADD COLUMN deposit_balance_usd DECIMAL(12, 2) NOT NULL DEFAULT 0.00 AFTER credited_onchain_usd"
+        );
+      }
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS users (
@@ -141,6 +164,8 @@ export async function ensureSchema(): Promise<void> {
         CREATE TABLE IF NOT EXISTS scheduled_ads (
           id VARCHAR(64) PRIMARY KEY,
           title VARCHAR(255) NOT NULL,
+          description TEXT NULL,
+          image_url VARCHAR(500) NULL,
           category VARCHAR(64) NOT NULL,
           advertiser VARCHAR(128) NOT NULL,
           duration_sec INT NOT NULL DEFAULT 5,
@@ -153,6 +178,18 @@ export async function ensureSchema(): Promise<void> {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
 
+      const [descCol] = await pool.query<RowDataPacket[]>(
+        "SHOW COLUMNS FROM scheduled_ads LIKE 'description'"
+      );
+      if (descCol.length === 0) {
+        await pool.query(
+          "ALTER TABLE scheduled_ads ADD COLUMN description TEXT NULL AFTER title"
+        );
+        await pool.query(
+          "ALTER TABLE scheduled_ads ADD COLUMN image_url VARCHAR(500) NULL AFTER description"
+        );
+      }
+
       // Auto-seed 365 days of scheduled ads (6 ads/day = 2,190 ads) if empty
       const [adCountRows] = await pool.query<RowDataPacket[]>(
         "SELECT COUNT(*) AS cnt FROM scheduled_ads"
@@ -163,7 +200,7 @@ export async function ensureSchema(): Promise<void> {
         for (let i = 0; i < rows.length; i += batchSize) {
           const chunk = rows.slice(i, i + batchSize);
           await pool.query(
-            "INSERT IGNORE INTO scheduled_ads (id, title, category, advertiser, duration_sec, reward_usd, icon_class, scheduled_date) VALUES ?",
+            "INSERT IGNORE INTO scheduled_ads (id, title, description, image_url, category, advertiser, duration_sec, reward_usd, icon_class, scheduled_date) VALUES ?",
             [chunk]
           );
         }
@@ -179,9 +216,22 @@ export async function ensureSchema(): Promise<void> {
           paid_eth VARCHAR(32) NOT NULL,
           weekly_promise_usd DECIMAL(10, 2) NOT NULL,
           tx_hash VARCHAR(128) NOT NULL UNIQUE,
+          expires_at TIMESTAMP NULL,
           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
+
+      const [expCol] = await pool.query<RowDataPacket[]>(
+        "SHOW COLUMNS FROM subscribed_packages LIKE 'expires_at'"
+      );
+      if (expCol.length === 0) {
+        await pool.query(
+          "ALTER TABLE subscribed_packages ADD COLUMN expires_at TIMESTAMP NULL AFTER tx_hash"
+        );
+        await pool.query(
+          "UPDATE subscribed_packages SET expires_at = DATE_ADD(created_at, INTERVAL 7 DAY) WHERE expires_at IS NULL"
+        );
+      }
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS withdrawal_requests (
@@ -213,17 +263,32 @@ export async function ensureSchema(): Promise<void> {
         CREATE TABLE IF NOT EXISTS admin_settings (
           id INT PRIMARY KEY,
           master_vault_address VARCHAR(64) NOT NULL,
+          network_mode VARCHAR(16) NOT NULL DEFAULT 'testnet',
           withdrawals_paused TINYINT(1) NOT NULL DEFAULT 1,
           platform_closed TINYINT(1) NOT NULL DEFAULT 0
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
 
+      const [netCol] = await pool.query<RowDataPacket[]>(
+        "SHOW COLUMNS FROM admin_settings LIKE 'network_mode'"
+      );
+      if (netCol.length === 0) {
+        await pool.query(
+          "ALTER TABLE admin_settings ADD COLUMN network_mode VARCHAR(16) NOT NULL DEFAULT 'testnet' AFTER master_vault_address"
+        );
+      }
+
+      const defaultNetMode =
+        process.env.NETWORK_MODE === "mainnet" ? "mainnet" : "testnet";
+      const defaultVault =
+        process.env.MASTER_VAULT_ADDRESS || DEFAULT_MASTER_VAULT_ADDRESS;
+
       await pool.query(
         `
-        INSERT IGNORE INTO admin_settings (id, master_vault_address, withdrawals_paused, platform_closed)
-        VALUES (1, ?, 1, 0)
+        INSERT IGNORE INTO admin_settings (id, master_vault_address, network_mode, withdrawals_paused, platform_closed)
+        VALUES (1, ?, ?, 1, 0)
         `,
-        [DEFAULT_MASTER_VAULT_ADDRESS]
+        [defaultVault, defaultNetMode]
       );
     })();
   }

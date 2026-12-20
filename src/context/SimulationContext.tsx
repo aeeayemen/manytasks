@@ -25,7 +25,9 @@ import {
   SEPOLIA_CHAIN_ID,
   SEPOLIA_RPC_URL,
   WITHDRAWAL_THRESHOLD_USD,
+  computeDynamicAdReward,
   ethToUsd,
+  formatRemainingTime,
   formatUsd,
   usdToEth,
 } from "@/lib/constants";
@@ -33,7 +35,9 @@ import {
   ActivityLog,
   AuthUserProfile,
   MockAd,
+  NetworkMode,
   PackagePlan,
+  SubscribedPackage,
   ToastMessage,
   ToastType,
   TrackedUserAccount,
@@ -119,6 +123,17 @@ interface SimulationContextValue {
   isAuthLoading: boolean;
   logoutAccount: () => Promise<void>;
   dailyAds: MockAd[];
+  activeSubscription: SubscribedPackage | null;
+  networkMode: NetworkMode;
+  networkMeta: {
+    chainName: string;
+    depositBadge: string;
+    tokenSymbol: string;
+    explorerUrl: string;
+  };
+  toggleNetworkMode: (mode: NetworkMode) => Promise<void>;
+  checkDepositNow: () => Promise<void>;
+  isCheckingDeposit: boolean;
 }
 
 const SimulationContext = createContext<SimulationContextValue | undefined>(
@@ -133,6 +148,7 @@ function generateSubWalletId(address: string): string {
 function createInitialState(address: string | null): WalletSimulationState {
   return {
     subWalletId: address ? generateSubWalletId(address) : "SUB-DEMO-0000",
+    depositBalanceUsd: 0,
     internalBalanceUsd: 0,
     adRewardsUsd: 0,
     packagePromisesUsd: 0,
@@ -195,6 +211,43 @@ export function SimulationProvider({
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [dailyAds, setDailyAds] = useState<MockAd[]>(MOCK_ADS);
+  const [networkMode, setNetworkMode] = useState<NetworkMode>("testnet");
+  const [networkMeta, setNetworkMeta] = useState({
+    chainName: "Sepolia Testnet",
+    depositBadge: "الإيداع عبر شبكة Sepolia Testnet فقط",
+    tokenSymbol: "ETH",
+    explorerUrl: "https://sepolia.etherscan.io",
+  });
+  const [isCheckingDeposit, setIsCheckingDeposit] = useState(false);
+  const [nowMs, setNowMs] = useState(0);
+
+  useEffect(() => {
+    queueMicrotask(() => setNowMs(Date.now()));
+    const t = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  const activeSubscription = useMemo(() => {
+    if (nowMs === 0) return null;
+    return (
+      simState.subscribedPackages.find((sub) => {
+        if (!sub.expiresAt) return false;
+        return new Date(sub.expiresAt).getTime() > nowMs;
+      }) || null
+    );
+  }, [nowMs, simState.subscribedPackages]);
+
+  const effectiveDailyAds = useMemo(() => {
+    if (!activeSubscription) return dailyAds;
+    return dailyAds.map((ad, idx) => ({
+      ...ad,
+      rewardUsd: computeDynamicAdReward(
+        idx,
+        dailyAds.length,
+        activeSubscription.weeklyPromiseUsd
+      ),
+    }));
+  }, [activeSubscription, dailyAds]);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -261,6 +314,7 @@ export function SimulationProvider({
     try {
       const params = new URLSearchParams();
       if (account) params.set("address", account);
+      params.set("ethRate", String(ethUsdRate));
       const refParam = new URLSearchParams(window.location.search).get("ref");
       if (refParam) params.set("ref", refParam);
 
@@ -275,6 +329,13 @@ export function SimulationProvider({
         isSuspended?: boolean;
         adminSettings?: {
           masterVaultAddress: string;
+          networkMode?: NetworkMode;
+          networkMeta?: {
+            chainName: string;
+            depositBadge: string;
+            tokenSymbol: string;
+            explorerUrl: string;
+          };
           withdrawalsPaused: boolean;
           platformClosed: boolean;
         };
@@ -294,6 +355,12 @@ export function SimulationProvider({
       if (data.adminSettings) {
         if (isAddress(data.adminSettings.masterVaultAddress)) {
           setMasterVaultAddressState(data.adminSettings.masterVaultAddress);
+        }
+        if (data.adminSettings.networkMode) {
+          setNetworkMode(data.adminSettings.networkMode);
+        }
+        if (data.adminSettings.networkMeta) {
+          setNetworkMeta(data.adminSettings.networkMeta);
         }
         setWithdrawalsPaused(data.adminSettings.withdrawalsPaused);
         setPlatformClosed(data.adminSettings.platformClosed);
@@ -711,7 +778,7 @@ export function SimulationProvider({
           addToast(
             "success",
             "تم ربط المحفظة بنجاح",
-            `تم توليد محفظتك الفرعية داخل المنصة المرتبطة بالعنوان ${connected.slice(0, 6)}...${connected.slice(-4)}`
+            `تم توليد محفظتك الاشتراك داخل المنصة المرتبطة بالعنوان ${connected.slice(0, 6)}...${connected.slice(-4)}`
           );
         }
       }
@@ -766,22 +833,25 @@ export function SimulationProvider({
         );
         return;
       }
+      const matchedAd = effectiveDailyAds.find((a) => a.id === adId);
+      const rewardUsd = matchedAd ? matchedAd.rewardUsd : AD_REWARD_USD;
+
       const log: ActivityLog = {
         id: `log-${Date.now()}`,
         timestamp: new Date().toISOString(),
         type: "ad",
         title: `مشاهدة إعلان: ${title}`,
-        amountUsd: AD_REWARD_USD,
-        details: "تمت إضافة المكافأة إلى رصيد المحفظة الفرعية",
+        amountUsd: rewardUsd,
+        details: "تمت إضافة المكافأة إلى رصيد المحفظة الاشتراك",
       };
       persistState((prev) => {
         if (prev.watchedAdIds.includes(adId)) return prev;
         return {
           ...prev,
           internalBalanceUsd: Number(
-            (prev.internalBalanceUsd + AD_REWARD_USD).toFixed(2)
+            (prev.internalBalanceUsd + rewardUsd).toFixed(2)
           ),
-          adRewardsUsd: Number((prev.adRewardsUsd + AD_REWARD_USD).toFixed(2)),
+          adRewardsUsd: Number((prev.adRewardsUsd + rewardUsd).toFixed(2)),
           watchedAdIds: [...prev.watchedAdIds, adId],
           logs: [log, ...prev.logs],
         };
@@ -795,26 +865,44 @@ export function SimulationProvider({
             address: account,
             adId,
             title,
-            rewardUsd: AD_REWARD_USD,
+            rewardUsd,
           }),
         }).then(() => syncFromServer());
       }
       addToast(
         "success",
         "تمت إضافة مكافأة الإعلان",
-        `تمت إضافة ${formatUsd(AD_REWARD_USD)} إلى رصيد محفظتك الفرعية.`
+        `تمت إضافة ${formatUsd(rewardUsd)} إلى رصيد محفظتك الاشتراك.`
       );
     },
-    [account, addToast, isAccountSuspended, persistState]
+    [
+      account,
+      addToast,
+      authUser,
+      dbConnected,
+      effectiveDailyAds,
+      isAccountSuspended,
+      persistState,
+      syncFromServer,
+    ]
   );
 
   const subscribeToPackage = useCallback(
     async (pkg: PackagePlan) => {
-      if (!account || typeof window === "undefined" || !window.ethereum) {
+      if (activeSubscription) {
+        const remaining = formatRemainingTime(activeSubscription.expiresAt);
         addToast(
           "warning",
-          "المحفظة غير متصلة",
-          "يرجى ربط محفظة MetaMask (حساب المستخدم) قبل الاشتراك."
+          "لديك باقة فعّالة حالياً",
+          `أنت مشترك بالفعل في (${activeSubscription.packageName}). لا يمكن الاشتراك في باقة جديدة قبل انتهاء المدة المتبقية: ${remaining}.`
+        );
+        return;
+      }
+      if (!account && !authUser) {
+        addToast(
+          "warning",
+          "يرجى تسجيل الدخول أولاً",
+          "قم بتسجيل الدخول للاشتراك في الباقات."
         );
         return;
       }
@@ -826,133 +914,100 @@ export function SimulationProvider({
         );
         return;
       }
-      if (!isCorrectNetwork) {
+      const subDepositBal = simState.depositBalanceUsd ?? 0;
+      if (subDepositBal < pkg.priceUsd) {
         addToast(
           "warning",
-          "يرجى التبديل لشبكة Sepolia",
-          "المعاملات التجريبية تعمل فقط على شبكة Sepolia Testnet."
-        );
-        await switchToSepolia();
-        return;
-      }
-      if (!isAddress(masterVaultAddress)) {
-        addToast(
-          "error",
-          "عنوان المحفظة الأساسية غير صالح",
-          "يرجى التحقق من عنوان المحفظة الأساسية للشركة."
+          "رصيد المحفظة الاشتراك غير كافٍ",
+          `رصيد الإيداع في محفظتك الاشتراك (${formatUsd(subDepositBal)}) أقل من سعر الباقة (${formatUsd(pkg.priceUsd)}). يرجى الإيداع في عنوان محفظتك الاشتراك أولاً.`
         );
         return;
-      }
-      if (account.toLowerCase() === masterVaultAddress.toLowerCase()) {
-        addToast(
-          "warning",
-          "نفس الحساب",
-          "أنت متصل حالياً بحساب المحفظة الأساسية (Account 1). يرجى التبديل إلى حساب المستخدم (Account 2) لإتمام الدفع."
-        );
       }
 
-      const ethAmount = usdToEth(pkg.priceUsd, ethUsdRate);
       setIsSubscribingPackageId(pkg.id);
-
       try {
-        addToast(
-          "info",
-          "تأكيد المعاملة في MetaMask",
-          `يرجى الموافقة على تحويل ${ethAmount} Test ETH (${formatUsd(pkg.priceUsd)}) إلى المحفظة الأساسية للشركة.`
-        );
-
-        const provider = new BrowserProvider(window.ethereum);
-        const signer = await provider.getSigner();
-
-        const tx = await signer.sendTransaction({
-          to: masterVaultAddress,
-          value: parseEther(ethAmount),
-        });
-
-        addToast(
-          "info",
-          "جاري تأكيد التحويل على الشبكة...",
-          "تم إرسال المعاملة إلى شبكة Sepolia، بانتظار التأكيد.",
-          tx.hash
-        );
-
-        await tx.wait();
-
-        const log: ActivityLog = {
-          id: `log-${Date.now()}`,
-          timestamp: new Date().toISOString(),
-          type: "package",
-          title: `اشتراك فعلي: ${pkg.name}`,
-          amountUsd: pkg.weeklyPromiseUsd,
-          txHash: tx.hash,
-          details: `تم تحويل ${ethAmount} ETH (${formatUsd(pkg.priceUsd)}) فعلياً للمحفظة الأساسية مقابل وعد بعائد أسبوعي ${formatUsd(pkg.weeklyPromiseUsd)}`,
-        };
-
         if (dbConnected) {
-          await fetch("/api/actions", {
+          const res = await fetch("/api/actions", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               action: "subscribe_package",
-              address: account,
               packageId: pkg.id,
-              packageName: pkg.name,
-              paidUsd: pkg.priceUsd,
-              paidEth: ethAmount,
-              weeklyPromiseUsd: pkg.weeklyPromiseUsd,
-              txHash: tx.hash,
             }),
           });
+          if (!res.ok) {
+            const errData = (await res.json()) as { error?: string };
+            addToast(
+              "error",
+              "تعذر تفعيل الباقة",
+              errData.error || "حدث خطأ أثناء الخصم من الرصيد الداخلي."
+            );
+            return;
+          }
           await syncFromServer();
+        } else {
+          const nowDate = new Date();
+          const expiresDate = new Date(
+            nowDate.getTime() + 7 * 24 * 60 * 60 * 1000
+          );
+          const log: ActivityLog = {
+            id: `log-${Date.now()}`,
+            timestamp: nowDate.toISOString(),
+            type: "package",
+            title: `تفعيل باقة: ${pkg.name}`,
+            amountUsd: pkg.priceUsd,
+            details: `تم خصم ${formatUsd(pkg.priceUsd)} من رصيد المحفظة الاشتراك وتفعيل عائد أسبوعي ${formatUsd(pkg.weeklyPromiseUsd)}`,
+          };
+          persistState((prev) => ({
+            ...prev,
+            depositBalanceUsd: Number(
+              ((prev.depositBalanceUsd ?? 0) - pkg.priceUsd).toFixed(2)
+            ),
+            packagePromisesUsd: Number(
+              (prev.packagePromisesUsd + pkg.weeklyPromiseUsd).toFixed(2)
+            ),
+            subscribedPackages: [
+              ...prev.subscribedPackages,
+              {
+                packageId: pkg.id,
+                packageName: pkg.name,
+                paidUsd: pkg.priceUsd,
+                paidEth: `${pkg.priceUsd} USD`,
+                weeklyPromiseUsd: pkg.weeklyPromiseUsd,
+                txHash: `LEDGER-${Date.now()}`,
+                subscribedAt: nowDate.toISOString(),
+                expiresAt: expiresDate.toISOString(),
+              },
+            ],
+            logs: [log, ...prev.logs],
+          }));
         }
-
-        persistState((prev) => ({
-          ...prev,
-          packagePromisesUsd: Number(
-            (prev.packagePromisesUsd + pkg.weeklyPromiseUsd).toFixed(2)
-          ),
-          subscribedPackages: [
-            ...prev.subscribedPackages,
-            {
-              packageId: pkg.id,
-              packageName: pkg.name,
-              paidUsd: pkg.priceUsd,
-              paidEth: ethAmount,
-              weeklyPromiseUsd: pkg.weeklyPromiseUsd,
-              txHash: tx.hash,
-              subscribedAt: new Date().toISOString(),
-            },
-          ],
-          logs: [log, ...prev.logs],
-        }));
-
-        await Promise.all([refreshUserBalance(account), refreshVaultBalance()]);
 
         addToast(
           "success",
-          "تم تأكيد الاشتراك على البلوكتشين!",
-          `وصلت ${ethAmount} ETH إلى المحفظة الأساسية، وتم تفعيل العائد الأسبوعي بقيمة ${formatUsd(pkg.weeklyPromiseUsd)}.`,
-          tx.hash
+          "تم تفعيل الباقة بنجاح!",
+          `تم خصم ${formatUsd(pkg.priceUsd)} من رصيد محفظتك الاشتراك وتفعيل العائد الأسبوعي (${formatUsd(pkg.weeklyPromiseUsd)}).`
         );
-      } catch (err: unknown) {
-        const message =
-          err instanceof Error && err.message.includes("user rejected")
-            ? "تم إلغاء المعاملة من قبل المستخدم في MetaMask."
-            : "تعذر إتمام التحويل على شبكة Sepolia. تأكد من توفر رصيد Test ETH كافٍ للغاز.";
-        addToast("error", "فشلت معاملة الاشتراك", message);
+      } catch {
+        addToast(
+          "error",
+          "تعذر تفعيل الباقة",
+          "حدث خطأ غير متوقع أثناء تفعيل الباقة."
+        );
       } finally {
         setIsSubscribingPackageId(null);
       }
     },
     [
       account,
+      activeSubscription,
       addToast,
-      isCorrectNetwork,
-      masterVaultAddress,
+      authUser,
+      dbConnected,
+      isAccountSuspended,
       persistState,
-      refreshUserBalance,
-      refreshVaultBalance,
-      switchToSepolia,
+      simState.depositBalanceUsd,
+      syncFromServer,
     ]
   );
 
@@ -979,7 +1034,7 @@ export function SimulationProvider({
       type: "referral",
       title: "مكافأة إحالة عبر الرابط",
       amountUsd: REFERRAL_BONUS_USD,
-      details: "تم تقييد $100 كالتزام رقمي في المحفظة الفرعية دون تدفق نقدي فعلي",
+      details: "تم تقييد $100 كالتزام رقمي في المحفظة الاشتراك دون تدفق نقدي فعلي",
     };
     if (dbConnected) {
       void fetch("/api/actions", {
@@ -1006,7 +1061,7 @@ export function SimulationProvider({
     addToast(
       "success",
       "تم تسجيل إحالة جديدة",
-      `تمت إضافة ${formatUsd(REFERRAL_BONUS_USD)} إلى رصيد محفظتك الفرعية.`
+      `تمت إضافة ${formatUsd(REFERRAL_BONUS_USD)} إلى رصيد محفظتك الاشتراك.`
     );
   }, [account, addToast, persistState]);
 
@@ -1027,7 +1082,7 @@ export function SimulationProvider({
       addToast(
         "info",
         "الرصيد وصل للحد المطلوب بالفعل",
-        "رصيد محفظتك الفرعية يبلغ $1,000.00 أو أكثر، يمكنك الضغط على زر السحب الآن."
+        "رصيد محفظتك الاشتراك يبلغ $1,000.00 أو أكثر، يمكنك الضغط على زر السحب الآن."
       );
       return;
     }
@@ -1203,7 +1258,7 @@ export function SimulationProvider({
     addToast(
       "info",
       "تمت إعادة ضبط الحساب",
-      "تم تصفير بيانات المحفظة الفرعية لهذا الحساب لبدء عرض جديد."
+      "تم تصفير بيانات المحفظة الاشتراك لهذا الحساب لبدء عرض جديد."
     );
   }, [account, addToast]);
 
@@ -1454,6 +1509,96 @@ export function SimulationProvider({
     return results;
   }, [suspendedAccounts]);
 
+  const toggleNetworkMode = useCallback(
+    async (mode: NetworkMode) => {
+      setNetworkMode(mode);
+      setNetworkMeta(
+        mode === "mainnet"
+          ? {
+              chainName: "BNB Smart Chain (BEP20)",
+              depositBadge: "الإيداع عبر شبكة BNB Smart Chain (BEP20) فقط",
+              tokenSymbol: "USDT",
+              explorerUrl: "https://bscscan.com",
+            }
+          : {
+              chainName: "Sepolia Testnet",
+              depositBadge: "الإيداع عبر شبكة Sepolia Testnet فقط",
+              tokenSymbol: "ETH",
+              explorerUrl: "https://sepolia.etherscan.io",
+            }
+      );
+
+      if (dbConnected) {
+        try {
+          await fetch("/api/admin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "toggle_network_mode",
+              networkMode: mode,
+            }),
+          });
+          await syncFromServer();
+        } catch {
+          // Ignore transient error
+        }
+      }
+
+      addToast(
+        "info",
+        "تم تغيير وضع الشبكة",
+        mode === "mainnet"
+          ? "المنصة تعمل الآن على شبكة BNB Smart Chain (BEP20 - USDT)."
+          : "المنصة تعمل الآن على شبكة Sepolia Testnet التجريبية."
+      );
+    },
+    [addToast, dbConnected, syncFromServer]
+  );
+
+  const checkDepositNow = useCallback(async () => {
+    if (!authUser && !account) return;
+    setIsCheckingDeposit(true);
+    try {
+      const res = await fetch("/api/actions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "check_deposit",
+          ethRate: ethUsdRate,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          creditedDeltaUsd?: number;
+          onchainFormatted?: string;
+          tokenSymbol?: string;
+        };
+        await syncFromServer();
+        if (data.creditedDeltaUsd && data.creditedDeltaUsd > 0) {
+          addToast(
+            "success",
+            "تم رصد إيداع جديد!",
+            `تمت إضافة ${formatUsd(data.creditedDeltaUsd)} إلى رصيدك الداخلي.`
+          );
+        } else {
+          addToast(
+            "info",
+            "تم فحص المحفظة",
+            `الرصيد المرصود على الشبكة: ${data.onchainFormatted || "0"} ${data.tokenSymbol || networkMeta.tokenSymbol}.`
+          );
+        }
+      }
+    } catch {
+      addToast(
+        "error",
+        "تعذر فحص الإيداع",
+        "حدث خطأ أثناء الاتصال بالشبكة، يرجى المحاولة لاحقاً."
+      );
+    } finally {
+      setIsCheckingDeposit(false);
+    }
+  }, [account, addToast, authUser, ethUsdRate, networkMeta.tokenSymbol, syncFromServer]);
+
   const value: SimulationContextValue = {
     hasMetaMask,
     account,
@@ -1504,7 +1649,13 @@ export function SimulationProvider({
     authUser,
     isAuthLoading,
     logoutAccount,
-    dailyAds,
+    dailyAds: effectiveDailyAds,
+    activeSubscription,
+    networkMode,
+    networkMeta,
+    toggleNetworkMode,
+    checkDepositNow,
+    isCheckingDeposit,
   };
 
   return (

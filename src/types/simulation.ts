@@ -23,10 +23,12 @@ export interface SubscribedPackage {
   weeklyPromiseUsd: number;
   txHash: string;
   subscribedAt: string;
+  expiresAt: string;
 }
 
 export interface WalletSimulationState {
   subWalletId: string;
+  depositBalanceUsd?: number;
   internalBalanceUsd: number;
   adRewardsUsd: number;
   packagePromisesUsd: number;
@@ -55,6 +57,9 @@ export interface PackagePlan {
 export interface MockAd {
   id: string;
   title: string;
+  description?: string;
+  highlights?: string[];
+  imageUrl?: string;
   category: string;
   advertiser: string;
   durationSec: number;
@@ -94,6 +99,8 @@ export interface WithdrawalRequest {
   createdAt: string;
 }
 
+export type NetworkMode = "testnet" | "mainnet";
+
 export interface AuthUserProfile {
   id: string;
   fullName: string;
@@ -108,5 +115,7 @@ export interface TrackedUserAccount {
   authUser?: AuthUserProfile;
   state: WalletSimulationState;
   isSuspended: boolean;
+  onchainBalanceNative?: string;
+  onchainBalanceUsd?: number;
 }
 
